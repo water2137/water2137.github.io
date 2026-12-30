@@ -1,0 +1,16 @@
+version = "9.4"
+about = "an editor"
+license = "GPL-3.0-or-later"
+needs = ["ncurses"]
+build = '''
+export CPPFLAGS="$CPPFLAGS -I$DEST_ncurses/usr/include/ncursesw"
+./configure --host="$HOST" --prefix=/usr --sysconfdir=/etc --disable-nls --disable-libmagic \
+	ac_cv_lib_ncursesw_get_wch=yes
+make -j"$JOBS"
+make install DESTDIR="$DEST"
+rm -rf "$DEST/usr/share/info" "$DEST/usr/share/man" "$DEST/usr/share/doc"
+'''
+
+[source]
+url = "https://ftp.gnu.org/gnu/nano/nano-9.4.tar.xz"
+sha256 = "f3b688f50d7458cd6cfcea1200a8dad7405fe92da7036200eb7ecf42480c99be"

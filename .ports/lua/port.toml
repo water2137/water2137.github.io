@@ -1,0 +1,21 @@
+version = "5.5.1"
+about = "a small language"
+license = "MIT"
+build = '''
+cd "$(test -d src && echo src || echo .)"
+all=$(ls *.c | grep -v -e '^lua\.c$' -e '^luac\.c$' -e '^onelua\.c$' -e '^ltests\.c$')
+for i in $all lua.c
+do
+	$CC $CFLAGS -DLUA_USE_POSIX -c "$i"
+done
+$AR rcs liblua.a $(echo "$all" | sed 's/\.c$/.o/')
+$CC $LDFLAGS -o lua lua.o liblua.a -lm
+mkdir -p "$DEST/usr/bin" "$DEST/usr/lib" "$DEST/usr/include"
+cp lua "$DEST/usr/bin/"
+cp liblua.a "$DEST/usr/lib/"
+cp lua.h luaconf.h lualib.h lauxlib.h "$DEST/usr/include/"
+'''
+
+[source]
+git = "https://github.com/lua/lua"
+commit = "7579fc9d7ed90240487251dfb69168f8e64e9294"

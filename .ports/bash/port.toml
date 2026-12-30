@@ -1,0 +1,22 @@
+version = "5.3.20"
+about = "the shell of GNU"
+license = "GPL-3.0-or-later"
+build = '''
+# what a test program would find out by running
+export bash_cv_getcwd_malloc=yes bash_cv_job_control_missing=present
+export bash_cv_sys_named_pipes=present bash_cv_unusable_rtsigs=no
+export bash_cv_func_sigsetjmp=present bash_cv_printf_a_format=yes
+export bash_cv_termcap_lib=gnutermcap ac_cv_rl_version=8.3
+export bash_cv_dev_fd=absent bash_cv_dev_stdin=absent
+export CFLAGS="$CFLAGS -DNEED_EXTERN_PC" CC_FOR_BUILD="$BUILD_CC"
+# git does not keep the order of times: these are made already
+touch configure config.h.in y.tab.c y.tab.h
+./configure --host="$HOST" --without-bash-malloc --disable-nls --enable-static-link --prefix=/usr
+make -j"$JOBS"
+mkdir -p "$DEST/usr/bin"
+cp bash "$DEST/usr/bin/"
+'''
+
+[source]
+git = "https://git.savannah.gnu.org/git/bash.git"
+commit = "9c465866b7d849378369ef700cbe2965aa9691e3"

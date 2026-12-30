@@ -1,0 +1,48 @@
+catikernel packages 1
+arch x86_64
+serial 1798646532
+
+package bash
+version 5.3.20
+build 278b99a841f365e2
+license GPL-3.0-or-later
+about the shell of GNU
+file bash-5.3.20.tgz
+size 586705
+sha256 f642d272b0a7ce4c6393b5bd1d99d0f494234f799e52f9336a5262e3b398711c
+
+package lua
+version 5.5.1
+build d6ecd4a2f3e57628
+license MIT
+about a small language
+file lua-5.5.1.tgz
+size 341556
+sha256 dbb376f85a8b92d2d2e79f1583e173909b8391c4e57d44f70c19c14613a40063
+
+package nano
+version 9.4
+build 527a08a2c3e1d40c
+license GPL-3.0-or-later
+about an editor
+file nano-9.4.tgz
+size 418852
+sha256 2aeaa08b55fbb5dd94841d38f008c5e15deab3c83c08dae5322daba2cb142017
+
+package ncurses
+version 6.6
+build e476b9a57d21a1de
+license MIT
+about programs with the whole screen, a library
+file ncurses-6.6.tgz
+size 300963
+sha256 a0bfbabd16e6dd3ecce0926e8e644ce1ffb9fd4e94b6c8b95710d969a81103bd
+
+package zlib
+version 1.3.2
+build 8381ac7a305a3112
+license Zlib
+about compression, a library
+file zlib-1.3.2.tgz
+size 92593
+sha256 8e27fc0e7e758e974e72259b6567524fa3da099f438668933ee351fc25126c97

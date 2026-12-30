@@ -1,0 +1,22 @@
+version = "6.6"
+about = "programs with the whole screen, a library"
+license = "MIT"
+build = '''
+./configure --host="$HOST" --prefix=/usr --with-build-cc="$BUILD_CC" --enable-widec \
+	--without-shared --without-debug --without-ada --without-cxx --without-cxx-binding \
+	--without-manpages --without-tests --without-progs --disable-stripping \
+	--with-fallbacks=linux,vt100,vt102,vt220,xterm,xterm-256color,screen,screen-256color,tmux,tmux-256color \
+	--with-default-terminfo-dir=/usr/share/terminfo
+make -j"$JOBS" libs
+make install.libs install.includes DESTDIR="$DEST"
+for i in ncurses form menu panel
+do
+	ln -sf lib${i}w.a "$DEST/usr/lib/lib$i.a"
+done
+ln -sf libncursesw.a "$DEST/usr/lib/libcurses.a"
+rm -rf "$DEST/usr/share" "$DEST/usr/bin"
+'''
+
+[source]
+url = "https://ftp.gnu.org/gnu/ncurses/ncurses-6.6.tar.gz"
+sha256 = "355b4cbbed880b0381a04c46617b7656e362585d52e9cf84a67e2009b749ff11"
