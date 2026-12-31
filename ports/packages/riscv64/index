@@ -1,6 +1,6 @@
 catikernel packages 1
 arch riscv64
-serial 1798656521
+serial 1798687036
 
 package bash
 version 5.3.20
@@ -13,21 +13,21 @@ sha256 9f538095e164970cc6b1ee78967695ad5884ac67cc7518a74b3f84840c893e6c
 
 package curl
 version 8.24.0
-build 728926f82e0232ca
+build a5489e8e878d08fc
 license curl
 about gets files from the web, a program and a library
 file curl-8.24.0.tgz
-size 1682512
-sha256 6b6a9ddff32173d08f703a4ecc95309ae3ddfb98523d126688864189a302dcf7
+size 1682157
+sha256 338dd8040cafd27dedc21d5581fa1c3ca13871f888d4afed151155469d66f676
 
 package git
 version 2.98.0
-build 23da1049271a0bc8
+build fbabd10b16704574
 license GPL-2.0-only
 about keeps every version of files
 file git-2.98.0.tgz
 size 5000706
-sha256 d2e5bd044e231220e9755a3b55b2db6d0f3b9b3cf9f3f648ce1cb3cdb11dc537
+sha256 6ba27235782ebc0c5c202d5313553939e34a5652d319c95e49da1896d39d6c04
 
 package htop
 version 3.5.3

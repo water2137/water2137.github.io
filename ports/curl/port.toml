@@ -10,6 +10,10 @@ build = '''
 make -j"$JOBS"
 make install DESTDIR="$DEST"
 rm -rf "$DEST/usr/share" "$DEST"/usr/lib/*.la
+# where things were on the computer that built it is of no use to others
+sed -i -e "s|^ *echo .*--prefix=/usr.*|    echo|" -e "s|$DEST_mbedtls||g" -e "s|$DEST_zlib||g" -e "s|^CC=.*|CC=cc|" -e "s|/[^ ']*/out/libc/$ARCH/bin/cc|cc|g" \
+	"$DEST/usr/bin/curl-config" "$DEST/usr/lib/pkgconfig/libcurl.pc"
+if grep -l "$LIBC\|$DEST" "$DEST/usr/bin/curl-config" "$DEST/usr/lib/pkgconfig/libcurl.pc"; then exit 1; fi
 '''
 
 [source]
