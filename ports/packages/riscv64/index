@@ -1,6 +1,6 @@
 catikernel packages 1
 arch riscv64
-serial 1798697204
+serial 1798697557
 
 package bash
 version 5.3.20
@@ -22,12 +22,12 @@ sha256 338dd8040cafd27dedc21d5581fa1c3ca13871f888d4afed151155469d66f676
 
 package fastfetch
 version 2.74.0
-build 867a705ad65513cd
+build 5e9b7e23ef277f83
 license MIT
 about shows the system, beside a cat
 file fastfetch-2.74.0.tgz
-size 852509
-sha256 a0a203f2e866e4955e2bdb93178ab6181127e0dbd45f7fefb15546cb5607054b
+size 852391
+sha256 66894ec01913dfbcf3fb26d32a2ebf45b3038b719545a61fcf6c124693b6dfac
 
 package git
 version 2.98.0
