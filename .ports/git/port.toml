@@ -1,0 +1,54 @@
+version = "2.98.0"
+about = "keeps every version of files"
+license = "GPL-2.0-only"
+needs = ["zlib", "mbedtls", "curl"]
+build = '''
+# uname_S: else it takes the settings of the system this is built on
+cat > config.mak <<END
+CC = $CC
+AR = $AR
+HOST_CC = $BUILD_CC
+CFLAGS = $CFLAGS
+CPPFLAGS = $CPPFLAGS
+LDFLAGS = $LDFLAGS
+prefix = /usr
+sysconfdir = /etc
+SHELL_PATH = /bin/sh
+NO_OPENSSL = 1
+NO_PERL = 1
+NO_PYTHON = 1
+NO_TCLTK = 1
+NO_GETTEXT = 1
+NO_EXPAT = 1
+NO_GITWEB = 1
+NO_RUST = 1
+NO_REGEX = 1
+NO_INSTALL_HARDLINKS = 1
+INSTALL_SYMLINKS = 1
+SKIP_DASHED_BUILT_INS = 1
+CURLDIR = $DEST_curl/usr
+CURL_CONFIG = false
+CURL_LDFLAGS = -lcurl -lmbedtls -lmbedx509 -lmbedcrypto -lz
+HAVE_ALLOCA_H = 1
+HAVE_PATHS_H = 1
+HAVE_STRINGS_H = 1
+HAVE_DEV_TTY = 1
+HAVE_CLOCK_GETTIME = 1
+HAVE_CLOCK_MONOTONIC = 1
+HAVE_GETDELIM = 1
+CSPRNG_METHOD = getrandom
+END
+make -j"$JOBS" uname_S=catikernel all
+make uname_S=catikernel install DESTDIR="$DEST"
+$STRIP $(find "$DEST/usr" -type f -perm -100 | while read -r i; do head -c 4 "$i" | grep -q ELF && echo "$i"; done)
+rm -rf "$DEST/usr/share/man" "$DEST/usr/share/gitk"
+# servers, mail and what older ways to fetch need: megabytes that nobody would miss
+(cd "$DEST/usr" && rm -f bin/scalar bin/git-shell bin/git-cvsserver libexec/git-core/scalar libexec/git-core/git-daemon \
+	libexec/git-core/git-http-backend libexec/git-core/git-imap-send libexec/git-core/git-shell libexec/git-core/git-http-push \
+	libexec/git-core/git-http-fetch)
+find "$DEST/usr/libexec" -xtype l -delete
+'''
+
+[source]
+url = "https://mirrors.edge.kernel.org/pub/software/scm/git/git-2.98.0.tar.xz"
+sha256 = "e47d8a27b093a7f1c3bb7dd0b11af9a9f187b14b62349033f45e7e3c7ad15725"

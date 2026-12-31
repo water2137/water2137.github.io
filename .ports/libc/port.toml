@@ -1,0 +1,13 @@
+version = "0.2"
+about = "the C library and its headers, for a compiler"
+license = "MIT"
+build = '''
+U="$DEST/usr"
+mkdir -p "$U/lib"
+cp -r "$LIBC/include" "$U/"
+cp "$LIBC"/lib/*.a "$U/lib/"
+# _start is in libc.a, which nothing would ask for
+printf '.section .rodata\n.quad _start\n' | $CC -c -x assembler - -o "$U/lib/crt1.o"
+: | $CC -c -x assembler - -o "$U/lib/crti.o"
+cp "$U/lib/crti.o" "$U/lib/crtn.o"
+'''

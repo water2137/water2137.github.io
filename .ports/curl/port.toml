@@ -1,0 +1,17 @@
+version = "8.24.0"
+about = "gets files from the web, a program and a library"
+license = "curl"
+needs = ["zlib", "mbedtls"]
+build = '''
+./configure --host="$HOST" --prefix=/usr --disable-shared --enable-static --with-mbedtls="$DEST_mbedtls/usr" \
+	--with-zlib --without-libpsl --without-brotli --without-zstd --without-libidn2 --without-nghttp2 \
+	--with-ca-bundle=/etc/ssl/cert.pem --without-ca-path --disable-ldap --disable-manual --disable-docs \
+	--enable-ipv6 --enable-unix-sockets --enable-threaded-resolver
+make -j"$JOBS"
+make install DESTDIR="$DEST"
+rm -rf "$DEST/usr/share" "$DEST"/usr/lib/*.la
+'''
+
+[source]
+url = "https://curl.se/download/curl-8.24.0.tar.gz"
+sha256 = "879678355aba249bff88332d297dae28c606dbd435720faa52d166c2abf15ef4"

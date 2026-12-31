@@ -1,0 +1,21 @@
+version = "3.5.3"
+about = "shows what runs, and what it uses"
+license = "GPL-2.0-or-later"
+needs = ["ncurses"]
+build = '''
+# the patch adds a platform, so what makes the makefiles has to run again
+# without this its version has the commit of the repository around it
+export GIT_DIR=/nonexistent
+autoreconf -fi
+./configure --host="$HOST" --prefix=/usr --sysconfdir=/etc --enable-static --enable-unicode --disable-hwloc \
+	CURSES_CFLAGS="-D_DEFAULT_SOURCE -I$DEST_ncurses/usr/include" \
+	ac_cv_lib_ncursesw_keypad=yes
+make -j"$JOBS"
+mkdir -p "$DEST/usr/bin" "$DEST/usr/share/licenses/htop"
+cp htop "$DEST/usr/bin/"
+cp COPYING "$DEST/usr/share/licenses/htop/"
+'''
+
+[source]
+url = "https://github.com/htop-dev/htop/releases/download/3.5.3/htop-3.5.3.tar.xz"
+sha256 = "a8b164386494cb85bb255a415a3f5f80afe7a0c4491da5d113b3a0f951087e65"

@@ -1,48 +1,121 @@
 catikernel packages 1
 arch x86_64
-serial 1798646532
+serial 1798656515
 
 package bash
 version 5.3.20
-build 278b99a841f365e2
+build fbfc25a2d7677abd
 license GPL-3.0-or-later
 about the shell of GNU
 file bash-5.3.20.tgz
-size 586705
-sha256 f642d272b0a7ce4c6393b5bd1d99d0f494234f799e52f9336a5262e3b398711c
+size 586889
+sha256 08b67d7c70a064e2e5f2458fe2df501cc60a7ecc391b775dbe3acd0cbfbe98c2
+
+package curl
+version 8.24.0
+build 6532fa1e25138013
+license curl
+about gets files from the web, a program and a library
+file curl-8.24.0.tgz
+size 1376441
+sha256 ebfd300e7b60c43b498ca62b51cab26de8d480d96c5710195bbd81c7220ba9e3
+
+package git
+version 2.98.0
+build 693dcca8d5a4ed06
+license GPL-2.0-only
+about keeps every version of files
+file git-2.98.0.tgz
+size 5124122
+sha256 945722d62e002403f40790c45647ef06a41f4e5764dbfc29e6e55e7a49e7f0c3
+
+package htop
+version 3.5.3
+build ae7cd6a38467f35d
+license GPL-2.0-or-later
+about shows what runs, and what it uses
+file htop-3.5.3.tgz
+size 273842
+sha256 c1a81438f1d84217d053cfce0949288501336a370d4c3e1b2781b7872195aebe
+
+package libc
+version 0.2
+build d33013c8248189c4
+license MIT
+about the C library and its headers, for a compiler
+file libc-0.2.tgz
+size 559688
+sha256 5d66b58d564937988546a6ad35d8c7dcfc69021a30006efcee6c662b14e0955e
 
 package lua
 version 5.5.1
-build d6ecd4a2f3e57628
+build 4e6445ab6aa160d7
 license MIT
 about a small language
 file lua-5.5.1.tgz
-size 341556
-sha256 dbb376f85a8b92d2d2e79f1583e173909b8391c4e57d44f70c19c14613a40063
+size 341726
+sha256 f83079ec080c9808357a0f284f0de280b8e40793ee31191dc7bebce1d48cf31f
+
+package make
+version 4.4.1
+build 525f66f45d5e199d
+license GPL-3.0-or-later
+about builds what has changed
+file make-4.4.1.tgz
+size 171866
+sha256 0b8a858c11840ce2640bf27933240e0a3c1976dbae5a2bbdff8916e7261d184e
+
+package mbedtls
+version 4.3.0
+build bb716e524156cc9a
+license Apache-2.0 OR GPL-2.0-or-later
+about TLS, a library
+file mbedtls-4.3.0.tgz
+size 1101424
+sha256 d11c45651d8f79f5420df59a51ff996769ed968b4d0a71295e24be7363c08700
 
 package nano
 version 9.4
-build 527a08a2c3e1d40c
+build b417180dad45e750
 license GPL-3.0-or-later
 about an editor
 file nano-9.4.tgz
-size 418852
-sha256 2aeaa08b55fbb5dd94841d38f008c5e15deab3c83c08dae5322daba2cb142017
+size 418950
+sha256 bf4c49ed9724a7c568b965de43dcfcd0cec644a126059d2ecaf0e0ea145ded07
 
 package ncurses
 version 6.6
-build e476b9a57d21a1de
+build c99120a96c7aac24
 license MIT
 about programs with the whole screen, a library
 file ncurses-6.6.tgz
-size 300963
-sha256 a0bfbabd16e6dd3ecce0926e8e644ce1ffb9fd4e94b6c8b95710d969a81103bd
+size 300942
+sha256 d395fec1b4921ded0e8ba5fda1cb8c7cfc553c7681f53a4c81e52e38ca02fb2f
+
+package sqlite
+version 3.55.0
+build b857a0dd60757d42
+license blessing
+about a data base in a file, a program and a library
+file sqlite-3.55.0.tgz
+size 2003785
+sha256 c7a23c55555879005b7def6baca46d6e6668341494452edc6f43e1e1ffc3fcfc
+
+package tcc
+version 0.9.28rc.20261227
+build e1482a98dd6d77dd
+license LGPL-2.1-or-later
+about a small and fast C compiler
+uses libc
+file tcc-0.9.28rc.20261227.tgz
+size 257222
+sha256 b4e7ef7a29a0cc72de0bc99200eadfa25c1f79398eef7992a9566d1e2a3d1596
 
 package zlib
 version 1.3.2
-build 8381ac7a305a3112
+build d12918ac6d6c5370
 license Zlib
 about compression, a library
 file zlib-1.3.2.tgz
-size 92593
-sha256 8e27fc0e7e758e974e72259b6567524fa3da099f438668933ee351fc25126c97
+size 92592
+sha256 ad380c26bf620361fde50d9118457a8c5c09f518a558b01a1adf4e07ef5d2fbc

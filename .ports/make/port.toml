@@ -1,0 +1,13 @@
+version = "4.4.1"
+about = "builds what has changed"
+license = "GPL-3.0-or-later"
+build = '''
+./configure --host="$HOST" --prefix=/usr --disable-nls --disable-load --without-guile
+make -j"$JOBS"
+mkdir -p "$DEST/usr/bin"
+cp make "$DEST/usr/bin/"
+'''
+
+[source]
+url = "https://ftp.gnu.org/gnu/make/make-4.4.1.tar.gz"
+sha256 = "dd16fb1d67bfab79a72f5e8390735c49e3e8e70b4945a15ab1f81ddb78658fb3"

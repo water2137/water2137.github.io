@@ -1,0 +1,967 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ports <ports@localhost>
+Date: Thu, 31 Dec 2026 02:07:02 +0800
+Subject: [PATCH] catikernel: a platform
+
+
+diff --git a/Makefile.am b/Makefile.am
+index 115a07e..d846764 100644
+--- a/Makefile.am
++++ b/Makefile.am
+@@ -486,6 +486,29 @@ myhtopplatsources = $(pcp_platform_sources)
+ pcp_htop_SOURCES  = $(myhtopplatprogram) $(myhtopheaders) $(myhtopplatheaders) $(myhtopsources) $(myhtopplatsources)
+ endif
+ 
++# catikernel
++# ----------
++
++catikernel_platform_headers = \
++	generic/gettime.h \
++	catikernel/Platform.h \
++	catikernel/ProcessField.h \
++	catikernel/CatikernelMachine.h \
++	catikernel/CatikernelProcess.h \
++	catikernel/CatikernelProcessTable.h
++
++catikernel_platform_sources = \
++	generic/gettime.c \
++	catikernel/Platform.c \
++	catikernel/CatikernelMachine.c \
++	catikernel/CatikernelProcess.c \
++	catikernel/CatikernelProcessTable.c
++
++if HTOP_CATIKERNEL
++myhtopplatsources = $(catikernel_platform_sources)
++myhtopplatheaders = $(catikernel_platform_headers)
++endif
++
+ # Unsupported
+ # -----------
+ 
+diff --git a/catikernel/CatikernelMachine.c b/catikernel/CatikernelMachine.c
+new file mode 100644
+index 0000000..1c51c55
+--- /dev/null
++++ b/catikernel/CatikernelMachine.c
+@@ -0,0 +1,111 @@
++/*
++htop - CatikernelMachine.c
++(C) 2026 water2137
++Released under the GNU GPLv2+, see the COPYING file
++in the source distribution for its full text.
++*/
++
++#include "config.h" // IWYU pragma: keep
++
++#include "CatikernelMachine.h"
++
++#include <stdlib.h>
++#include <string.h>
++#include <time.h>
++#include <sys/sysctl.h>
++
++#include "Machine.h"
++#include "Macros.h"
++#include "XUtils.h"
++
++
++char* Catikernel_text(const char* name, size_t* size) {
++   size_t room = 1024;
++   for (;;) {
++      char* text = xMalloc(room + 1);
++      size_t n = room;
++      if (sysctlbyname(name, text, &n, NULL, 0) != 0) {
++         free(text);
++         return NULL;
++      }
++      if (n <= room) {
++         text[n] = '\0';
++         *size = n;
++         return text;
++      }
++      free(text);
++      room = n + 1024;
++   }
++}
++
++unsigned long long Catikernel_number(const char* name, unsigned long long otherwise) {
++   uint64_t v;
++   size_t size = sizeof(v);
++   return sysctlbyname(name, &v, &size, NULL, 0) == 0 && size == sizeof(v) ? v : otherwise;
++}
++
++Machine* Machine_new(UsersTable* usersTable, uid_t userId) {
++   CatikernelMachine* this = xCalloc(1, sizeof(CatikernelMachine));
++   Machine* super = &this->super;
++
++   Machine_init(super, usersTable, userId);
++
++   super->existingCPUs = (unsigned int) Catikernel_number("hw.ncpu", 1);
++   super->activeCPUs = super->existingCPUs;
++   this->busy = xCalloc(super->existingCPUs + 1, sizeof(double));
++   this->idle = xCalloc(super->existingCPUs + 1, sizeof(uint64_t));
++
++   return super;
++}
++
++void Machine_delete(Machine* super) {
++   CatikernelMachine* this = (CatikernelMachine*) super;
++   Machine_done(super);
++   free(this->busy);
++   free(this->idle);
++   free(this);
++}
++
++bool Machine_isCPUonline(const Machine* host, unsigned int id) {
++   return id < host->existingCPUs;
++}
++
++void Machine_scan(Machine* super) {
++   CatikernelMachine* this = (CatikernelMachine*) super;
++   struct timespec t;
++   clock_gettime(CLOCK_MONOTONIC, &t);
++   uint64_t now = (uint64_t) t.tv_sec * 1000000000 + (uint64_t) t.tv_nsec;
++   double all = 0;
++
++   for (unsigned int i = 0; i < super->existingCPUs; i++) {
++      char name[64];
++      xSnprintf(name, sizeof(name), "hw.cpu.%u.idle", i);
++      uint64_t idle = Catikernel_number(name, 0);
++      double took = (double) (now - this->at);
++      double busy = this->at && took > 0 ? 100.0 - (double) (idle - this->idle[i]) * 100.0 / took : 0.0;
++      this->idle[i] = idle;
++      this->busy[i + 1] = CLAMP(busy, 0.0, 100.0);
++      all += this->busy[i + 1];
++   }
++   this->busy[0] = all / super->existingCPUs; // the average
++   this->at = now;
++
++   memory_t free_ = Catikernel_number("hw.freemem", 0) / 1024;
++   super->totalMem = Catikernel_number("hw.physmem", 0) / 1024;
++   this->cachedMem = Catikernel_number("vm.cachebytes", 0) / 1024;
++   this->usedMem = super->totalMem - free_ - this->cachedMem;
++   super->totalSwap = 0;
++   super->usedSwap = 0;
++   super->cachedSwap = 0;
++}
++
++int Machine_getCPUPhysicalCoreID(const Machine* host, unsigned int id) {
++   (void) host;
++   return (int) id;
++}
++
++int Machine_getCPUThreadIndex(const Machine* host, unsigned int id) {
++   (void) host;
++   (void) id;
++   return 0;
++}
+diff --git a/catikernel/CatikernelMachine.h b/catikernel/CatikernelMachine.h
+new file mode 100644
+index 0000000..a2a5960
+--- /dev/null
++++ b/catikernel/CatikernelMachine.h
+@@ -0,0 +1,28 @@
++#ifndef HEADER_CatikernelMachine
++#define HEADER_CatikernelMachine
++/*
++htop - CatikernelMachine.h
++(C) 2026 water2137
++Released under the GNU GPLv2+, see the COPYING file
++in the source distribution for its full text.
++*/
++
++#include "Machine.h"
++
++
++typedef struct CatikernelMachine_ {
++   Machine super;
++   memory_t usedMem;
++   memory_t cachedMem;
++   uint64_t at;     /* ns, when this was looked at */
++   double* busy;    /* percent of each processor since the last time */
++   uint64_t* idle;  /* ns of each until then */
++} CatikernelMachine;
++
++/* What sysctl has by that name. */
++unsigned long long Catikernel_number(const char* name, unsigned long long otherwise);
++
++/* The same for a longer one, in new memory; NULL: there is no such thing (any more). */
++char* Catikernel_text(const char* name, size_t* size);
++
++#endif
+diff --git a/catikernel/CatikernelProcess.c b/catikernel/CatikernelProcess.c
+new file mode 100644
+index 0000000..75bcc39
+--- /dev/null
++++ b/catikernel/CatikernelProcess.c
+@@ -0,0 +1,112 @@
++/*
++htop - CatikernelProcess.c
++(C) 2026 water2137
++Released under the GNU GPLv2+, see the COPYING file
++in the source distribution for its full text.
++*/
++
++#include "config.h" // IWYU pragma: keep
++
++#include "catikernel/CatikernelProcess.h"
++
++#include <stdlib.h>
++
++#include "CRT.h"
++#include "Process.h"
++
++
++const ProcessFieldData Process_fields[LAST_PROCESSFIELD] = {
++   [0] = { .name = "", .title = NULL, .description = NULL, .flags = 0, },
++   [PID] = { .name = "PID", .title = "PID", .description = "Process/thread ID", .flags = 0, .pidColumn = true, },
++   [COMM] = { .name = "Command", .title = "Command ", .description = "Command line (insert as last column only)", .flags = 0, },
++   [STATE] = { .name = "STATE", .title = "S ", .description = "Process state (S sleeping, R running, D disk, Z zombie, T traced, W paging)", .flags = 0, },
++   [PPID] = { .name = "PPID", .title = "PPID", .description = "Parent process ID", .flags = 0, .pidColumn = true, },
++   [PGRP] = { .name = "PGRP", .title = "PGRP", .description = "Process group ID", .flags = 0, .pidColumn = true, },
++   [SESSION] = { .name = "SESSION", .title = "SID", .description = "Process's session ID", .flags = 0, .pidColumn = true, },
++   [TTY] = { .name = "TTY", .title = "TTY      ", .description = "Controlling terminal", .flags = 0, },
++   [TPGID] = { .name = "TPGID", .title = "TPGID", .description = "Process ID of the fg process group of the controlling terminal", .flags = 0, .pidColumn = true, },
++   [MINFLT] = { .name = "MINFLT", .title = "     MINFLT ", .description = "Number of minor faults which have not required loading a memory page from disk", .flags = 0, .defaultSortDesc = true,},
++   [MAJFLT] = { .name = "MAJFLT", .title = "     MAJFLT ", .description = "Number of major faults which have required loading a memory page from disk", .flags = 0, .defaultSortDesc = true, },
++   [PRIORITY] = { .name = "PRIORITY", .title = "PRI ", .description = "Kernel's internal priority for the process", .flags = 0, },
++   [NICE] = { .name = "NICE", .title = " NI ", .description = "Nice value (the higher the value, the more it lets other processes take priority)", .flags = 0, },
++   [STARTTIME] = { .name = "STARTTIME", .title = "START ", .description = "Time the process was started", .flags = 0, },
++   [ELAPSED] = { .name = "ELAPSED", .title = "ELAPSED  ", .description = "Time since the process was started", .flags = 0, },
++   [PROCESSOR] = { .name = "PROCESSOR", .title = "CPU ", .description = "Id of the CPU the process last executed on", .flags = 0, },
++   [M_VIRT] = { .name = "M_VIRT", .title = " VIRT ", .description = "Total program size in virtual memory", .flags = 0, .defaultSortDesc = true, },
++   [M_RESIDENT] = { .name = "M_RESIDENT", .title = "  RES ", .description = "Resident set size, size of the text and data sections, plus stack usage", .flags = 0, .defaultSortDesc = true, },
++   [ST_UID] = { .name = "ST_UID", .title = "UID", .description = "User ID of the process owner", .flags = 0, },
++   [PERCENT_CPU] = { .name = "PERCENT_CPU", .title = " CPU%", .description = "Percentage of the CPU time the process used in the last sampling", .flags = 0, .defaultSortDesc = true, .autoWidth = true, .autoTitleRightAlign = true, },
++   [PERCENT_NORM_CPU] = { .name = "PERCENT_NORM_CPU", .title = "NCPU%", .description = "Normalized percentage of the CPU time the process used in the last sampling (normalized by cpu count)", .flags = 0, .defaultSortDesc = true, .autoWidth = true, },
++   [PERCENT_MEM] = { .name = "PERCENT_MEM", .title = "MEM% ", .description = "Percentage of the memory the process is using, based on resident memory size", .flags = 0, .defaultSortDesc = true, },
++   [USER] = { .name = "USER", .title = "USER       ", .description = "Username of the process owner (or user ID if name cannot be determined)", .flags = 0, },
++   [TIME] = { .name = "TIME", .title = "  TIME+  ", .description = "Total time the process has spent in user and system time", .flags = 0, .defaultSortDesc = true, },
++   [NLWP] = { .name = "NLWP", .title = "NLWP ", .description = "Number of threads in the process", .flags = 0, },
++   [TGID] = { .name = "TGID", .title = "TGID", .description = "Thread group ID (i.e. process ID)", .flags = 0, .pidColumn = true, },
++};
++
++Process* CatikernelProcess_new(const Machine* host) {
++   Process* this = xCalloc(1, sizeof(CatikernelProcess));
++   Object_setClass(this, Class(CatikernelProcess));
++   Process_init(this, host);
++   return this;
++}
++
++void Process_delete(Object* cast) {
++   Process* super = (Process*) cast;
++   Process_done(super);
++   // free platform-specific fields here
++   free(cast);
++}
++
++static void CatikernelProcess_rowWriteField(const Row* super, RichString* str, ProcessField field) {
++   const CatikernelProcess* up = (const CatikernelProcess*) super;
++
++   bool coloring = super->host->settings->highlightMegabytes;
++   char buffer[256]; buffer[255] = '\0';
++   int attr = CRT_colors[DEFAULT_COLOR];
++   size_t n = sizeof(buffer) - 1;
++
++   (void) coloring;
++   (void) n;
++
++   switch (field) {
++   /* Add platform specific fields */
++   default:
++      Process_writeField(&up->super, str, field);
++      return;
++   }
++
++   RichString_appendWide(str, attr, buffer);
++}
++
++static int CatikernelProcess_compareByKey(const Process* v1, const Process* v2, ProcessField key) {
++   const CatikernelProcess* p1 = (const CatikernelProcess*)v1;
++   const CatikernelProcess* p2 = (const CatikernelProcess*)v2;
++
++   (void) p1;
++   (void) p2;
++
++   switch (key) {
++   /* Add platform specific fields */
++   default:
++      return Process_compareByKey_Base(v1, v2, key);
++   }
++}
++
++const ProcessClass CatikernelProcess_class = {
++   .super = {
++      .super = {
++         .extends = Class(Process),
++         .display = Row_display,
++         .delete = Process_delete,
++         .compare = Process_compare
++      },
++      .isHighlighted = Process_rowIsHighlighted,
++      .isVisible = Process_rowIsVisible,
++      .matchesFilter = Process_rowMatchesFilter,
++      .compareByParent = Process_compareByParent,
++      .sortKeyString = Process_rowGetSortKey,
++      .writeField = CatikernelProcess_rowWriteField
++   },
++   .compareByKey = CatikernelProcess_compareByKey
++};
+diff --git a/catikernel/CatikernelProcess.h b/catikernel/CatikernelProcess.h
+new file mode 100644
+index 0000000..7d78193
+--- /dev/null
++++ b/catikernel/CatikernelProcess.h
+@@ -0,0 +1,29 @@
++#ifndef HEADER_CatikernelProcess
++#define HEADER_CatikernelProcess
++/*
++htop - CatikernelProcess.h
++(C) 2026 water2137
++Released under the GNU GPLv2+, see the COPYING file
++in the source distribution for its full text.
++*/
++
++#include "Machine.h"
++#include "Process.h"
++
++
++typedef struct CatikernelProcess_ {
++   Process super;
++
++   uint64_t ran; /* ns of processor time, at the last look */
++} CatikernelProcess;
++
++
++extern const ProcessFieldData Process_fields[LAST_PROCESSFIELD];
++
++Process* CatikernelProcess_new(const Machine* host);
++
++void Process_delete(Object* cast);
++
++extern const ProcessClass CatikernelProcess_class;
++
++#endif
+diff --git a/catikernel/CatikernelProcessTable.c b/catikernel/CatikernelProcessTable.c
+new file mode 100644
+index 0000000..d8d4bd8
+--- /dev/null
++++ b/catikernel/CatikernelProcessTable.c
+@@ -0,0 +1,171 @@
++/*
++htop - CatikernelProcessTable.c
++(C) 2026 water2137
++Released under the GNU GPLv2+, see the COPYING file
++in the source distribution for its full text.
++*/
++
++#include "config.h" // IWYU pragma: keep
++
++#include "CatikernelProcessTable.h"
++
++#include <stdlib.h>
++#include <string.h>
++#include <time.h>
++
++#include "Machine.h"
++#include "Macros.h"
++#include "ProcessTable.h"
++#include "XUtils.h"
++#include "catikernel/CatikernelMachine.h"
++#include "CatikernelProcess.h"
++
++
++ProcessTable* ProcessTable_new(Machine* host, Hashtable* pidMatchList) {
++   CatikernelProcessTable* this = xCalloc(1, sizeof(CatikernelProcessTable));
++   Object_setClass(this, Class(ProcessTable));
++
++   ProcessTable* super = &this->super;
++   ProcessTable_init(super, Class(Process), host, pidMatchList);
++
++   return super;
++}
++
++void ProcessTable_delete(Object* cast) {
++   CatikernelProcessTable* this = (CatikernelProcessTable*) cast;
++   ProcessTable_done(&this->super);
++   free(this);
++}
++
++/* The number behind a name in what kern.proc says of a process. */
++static unsigned long long numberOf(const char* text, const char* name) {
++   const char* at = strstr(text, name);
++   return at ? strtoull(at + strlen(name), NULL, 10) : 0;
++}
++
++static ProcessState stateOf(const char* text) {
++   const char* at = strstr(text, "\nState:\t");
++   switch (at ? at[8] : '?') {
++      case 'R': return RUNNING;
++      case 'S': return SLEEPING;
++      case 'T': return STOPPED;
++      case 'Z': return ZOMBIE;
++      default: return UNKNOWN;
++   }
++}
++
++static void updateCommand(Process* proc, const char* status) {
++   char name[64];
++   size_t size;
++   const char* from = status + strlen("Name:\t");
++   size_t length = strcspn(from, "\n");
++   xSnprintf(name, sizeof(name), "%.*s", (int) MINIMUM(length, sizeof(name) - 1), from);
++   Process_updateComm(proc, name);
++
++   xSnprintf(name, sizeof(name), "kern.proc.%d.args", (int) Process_getPid(proc));
++   char* args = Catikernel_text(name, &size);
++   if (args && size > 1) {
++      size_t base = 0;
++      size_t end = strlen(args);
++      for (size_t i = 0; i < end; i++) {
++         if (args[i] == '/')
++            base = i + 1;
++      }
++      for (size_t i = 0; i + 1 < size; i++) {
++         if (args[i] == '\0' || args[i] == '\n')
++            args[i] = ' ';
++      }
++      Process_updateCmdline(proc, args, (int) base, (int) end);
++   } else {
++      Process_updateCmdline(proc, proc->procComm, 0, (int) strlen(proc->procComm));
++   }
++   free(args);
++}
++
++static void addProcess(ProcessTable* super, pid_t pid, time_t startedAt) {
++   Machine* host = super->super.host;
++   char name[64];
++   size_t size;
++   xSnprintf(name, sizeof(name), "kern.proc.%d.status", (int) pid);
++   char* text = Catikernel_text(name, &size);
++   if (!text)
++      return; // it has just ended
++
++   bool preExisting = false;
++   Process* proc = ProcessTable_getProcess(super, pid, &preExisting, CatikernelProcess_new);
++   CatikernelProcess* mine = (CatikernelProcess*) proc;
++
++   uid_t uid = (uid_t) numberOf(text, "\nUid:\t");
++   if (!preExisting || proc->st_uid != uid) {
++      proc->st_uid = uid;
++      proc->user = UsersTable_getRef(host->usersTable, uid);
++   }
++   if (!preExisting) {
++      Process_setPid(proc, pid);
++      Process_setThreadGroup(proc, pid);
++      proc->isKernelThread = false;
++      proc->isUserlandThread = false;
++      proc->starttime_ctime = startedAt + (time_t) (numberOf(text, "\nStarted:\t") / 1000000000);
++      Process_fillStarttimeBuffer(proc);
++      updateCommand(proc, text);
++      ProcessTable_add(super, proc);
++   } else if (host->settings->updateProcessNames) {
++      updateCommand(proc, text);
++   }
++
++   Process_setParent(proc, (pid_t) numberOf(text, "\nPPid:\t"));
++   proc->pgrp = (int) numberOf(text, "\nPgid:\t");
++   proc->session = (int) numberOf(text, "\nSid:\t");
++   proc->nlwp = (long) numberOf(text, "\nThreads:\t");
++   proc->m_virt = (long) numberOf(text, "\nVmSize:\t");
++   proc->m_resident = (long) numberOf(text, "\nVmRSS:\t");
++   proc->percent_mem = host->totalMem ? (float) (proc->m_resident * 100.0 / (double) host->totalMem) : 0.0F;
++
++   unsigned long terminal = (unsigned long) numberOf(text, "\nTerminal:\t");
++   if (terminal != proc->tty_nr || !proc->tty_name) {
++      proc->tty_nr = terminal;
++      if (terminal == 0)
++         xSnprintf(name, sizeof(name), "-");
++      else if (terminal == 1)
++         xSnprintf(name, sizeof(name), "ttyS0");
++      else if (terminal < 65536)
++         xSnprintf(name, sizeof(name), "tty%lu", terminal - 1);
++      else
++         xSnprintf(name, sizeof(name), "pts/%lu", terminal - 65536);
++      free_and_xStrdup(&proc->tty_name, name);
++   }
++
++   uint64_t ran = numberOf(text, "\nTime:\t");
++   double took = (double) (host->monotonicMs - host->prevMonotonicMs) * 1000000.0;
++   proc->percent_cpu = preExisting && took > 0 && ran >= mine->ran ? (float) ((double) (ran - mine->ran) * 100.0 / took) : 0.0F;
++   proc->percent_cpu = MINIMUM(proc->percent_cpu, (float) host->activeCPUs * 100.0F);
++   mine->ran = ran;
++   proc->time = ran / 10000000;
++   Process_updateCPUFieldWidths(proc->percent_cpu);
++
++   proc->state = stateOf(text);
++   proc->super.show = true;
++   proc->super.updated = true;
++   super->totalTasks += (unsigned int) proc->nlwp;
++   super->userlandThreads += proc->nlwp > 1 ? (unsigned int) proc->nlwp - 1 : 0;
++   if (proc->state == RUNNING)
++      super->runningTasks++;
++   free(text);
++}
++
++void ProcessTable_goThroughEntries(ProcessTable* super) {
++   size_t size;
++   char* list = Catikernel_text("kern.proc.list", &size);
++   if (!list)
++      return;
++   time_t startedAt = time(NULL) - (time_t) Catikernel_number("kern.uptime", 0);
++   for (char* at = list; *at;) {
++      char* end;
++      long pid = strtol(at, &end, 10);
++      if (end == at)
++         break;
++      addProcess(super, (pid_t) pid, startedAt);
++      at = *end ? end + 1 : end;
++   }
++   free(list);
++}
+diff --git a/catikernel/CatikernelProcessTable.h b/catikernel/CatikernelProcessTable.h
+new file mode 100644
+index 0000000..c6d2dd7
+--- /dev/null
++++ b/catikernel/CatikernelProcessTable.h
+@@ -0,0 +1,17 @@
++#ifndef HEADER_CatikernelProcessTable
++#define HEADER_CatikernelProcessTable
++/*
++htop - CatikernelProcessTable.h
++(C) 2026 water2137
++Released under the GNU GPLv2+, see the COPYING file
++in the source distribution for its full text.
++*/
++
++#include "ProcessTable.h"
++
++
++typedef struct CatikernelProcessTable_ {
++   ProcessTable super;
++} CatikernelProcessTable;
++
++#endif
+diff --git a/catikernel/Platform.c b/catikernel/Platform.c
+new file mode 100644
+index 0000000..f8785f4
+--- /dev/null
++++ b/catikernel/Platform.c
+@@ -0,0 +1,234 @@
++/*
++htop - catikernel/Platform.c
++(C) 2026 water2137
++(C) 2026 water2137
++Released under the GNU GPLv2+, see the COPYING file
++in the source distribution for its full text.
++*/
++
++#include "config.h" // IWYU pragma: keep
++
++#include "catikernel/Platform.h"
++
++#include <limits.h>
++#include <math.h>
++#include <signal.h>
++#include <stdlib.h>
++#include <string.h>
++#include <unistd.h>
++#include <sys/utsname.h>
++
++#include "CPUMeter.h"
++#include "DateTimeMeter.h"
++#include "DiskIOMeter.h"
++#include "HostnameMeter.h"
++#include "LoadAverageMeter.h"
++#include "Macros.h"
++#include "MemoryMeter.h"
++#include "MemorySwapMeter.h"
++#include "SwapMeter.h"
++#include "SysArchMeter.h"
++#include "TasksMeter.h"
++#include "UptimeMeter.h"
++#include "XUtils.h"
++#include "catikernel/CatikernelMachine.h"
++
++
++const ScreenDefaults Platform_defaultScreens[] = {
++   {
++      .name = "Main",
++      .columns = "PID USER M_VIRT M_RESIDENT STATE PERCENT_CPU PERCENT_MEM TIME NLWP Command",
++      .sortKey = "PERCENT_CPU",
++   },
++};
++
++const unsigned int Platform_numberOfDefaultScreens = ARRAYSIZE(Platform_defaultScreens);
++
++const SignalItem Platform_signals[] = {
++   { .name = " 0 Cancel",    .number = 0 },
++   { .name = " 1 SIGHUP",     .number = SIGHUP },
++   { .name = " 2 SIGINT",     .number = SIGINT },
++   { .name = " 3 SIGQUIT",    .number = SIGQUIT },
++   { .name = " 4 SIGILL",     .number = SIGILL },
++   { .name = " 5 SIGTRAP",    .number = SIGTRAP },
++   { .name = " 6 SIGABRT",    .number = SIGABRT },
++   { .name = " 7 SIGBUS",     .number = SIGBUS },
++   { .name = " 8 SIGFPE",     .number = SIGFPE },
++   { .name = " 9 SIGKILL",    .number = SIGKILL },
++   { .name = "10 SIGUSR1",    .number = SIGUSR1 },
++   { .name = "11 SIGSEGV",    .number = SIGSEGV },
++   { .name = "12 SIGUSR2",    .number = SIGUSR2 },
++   { .name = "13 SIGPIPE",    .number = SIGPIPE },
++   { .name = "14 SIGALRM",    .number = SIGALRM },
++   { .name = "15 SIGTERM",    .number = SIGTERM },
++   { .name = "17 SIGCHLD",    .number = SIGCHLD },
++   { .name = "18 SIGCONT",    .number = SIGCONT },
++   { .name = "19 SIGSTOP",    .number = SIGSTOP },
++   { .name = "20 SIGTSTP",    .number = SIGTSTP },
++   { .name = "21 SIGTTIN",    .number = SIGTTIN },
++   { .name = "22 SIGTTOU",    .number = SIGTTOU },
++   { .name = "23 SIGURG",     .number = SIGURG },
++   { .name = "24 SIGXCPU",    .number = SIGXCPU },
++   { .name = "25 SIGXFSZ",    .number = SIGXFSZ },
++   { .name = "26 SIGVTALRM",  .number = SIGVTALRM },
++   { .name = "27 SIGPROF",    .number = SIGPROF },
++   { .name = "28 SIGWINCH",   .number = SIGWINCH },
++   { .name = "29 SIGIO",      .number = SIGIO },
++   { .name = "30 SIGPWR",     .number = SIGPWR },
++   { .name = "31 SIGSYS",     .number = SIGSYS },
++};
++
++const unsigned int Platform_numberOfSignals = ARRAYSIZE(Platform_signals);
++
++enum {
++   MEMORY_CLASS_USED = 0,
++   MEMORY_CLASS_CACHED,
++}; // N.B. the chart will display categories in this order
++
++const MemoryClass Platform_memoryClasses[] = {
++   [MEMORY_CLASS_USED] = { .label = "used", .countsAsUsed = true, .countsAsCache = false, .color = MEMORY_1 },
++   [MEMORY_CLASS_CACHED] = { .label = "cached", .countsAsUsed = false, .countsAsCache = true, .color = MEMORY_2 },
++};
++
++const unsigned int Platform_numberOfMemoryClasses = ARRAYSIZE(Platform_memoryClasses);
++
++const MeterClass* const Platform_meterTypes[] = {
++   &CPUMeter_class,
++   &ClockMeter_class,
++   &DateMeter_class,
++   &DateTimeMeter_class,
++   &LoadAverageMeter_class,
++   &LoadMeter_class,
++   &MemoryMeter_class,
++   &SwapMeter_class,
++   &MemorySwapMeter_class,
++   &TasksMeter_class,
++   &BatteryMeter_class,
++   &HostnameMeter_class,
++   &SysArchMeter_class,
++   &UptimeMeter_class,
++   &SecondsUptimeMeter_class,
++   &AllCPUsMeter_class,
++   &AllCPUs2Meter_class,
++   &AllCPUs4Meter_class,
++   &AllCPUs8Meter_class,
++   &LeftCPUsMeter_class,
++   &RightCPUsMeter_class,
++   &LeftCPUs2Meter_class,
++   &RightCPUs2Meter_class,
++   &LeftCPUs4Meter_class,
++   &RightCPUs4Meter_class,
++   &LeftCPUs8Meter_class,
++   &RightCPUs8Meter_class,
++   &DiskIORateMeter_class,
++   &DiskIOTimeMeter_class,
++   &DiskIOMeter_class,
++   &BlankMeter_class,
++   NULL
++};
++
++bool Platform_init(void) {
++   return true;
++}
++
++void Platform_done(void) {
++}
++
++void Platform_setBindings(Htop_Action* keys) {
++   (void) keys;
++}
++
++int Platform_getUptime(void) {
++   return (int) Catikernel_number("kern.uptime", 0);
++}
++
++void Platform_getLoadAverage(double* one, double* five, double* fifteen) {
++   double l[3] = { 0, 0, 0 };
++   (void) getloadavg(l, 3);
++   *one = l[0];
++   *five = l[1];
++   *fifteen = l[2];
++}
++
++pid_t Platform_getMaxPid(void) {
++   return INT_MAX;
++}
++
++double Platform_setCPUValues(Meter* this, unsigned int cpu) {
++   const CatikernelMachine* m = (const CatikernelMachine*) this->host;
++   double* v = this->values;
++   v[CPU_METER_NICE] = 0.0;
++   v[CPU_METER_NORMAL] = m->busy[cpu];
++   v[CPU_METER_KERNEL] = 0.0;
++   v[CPU_METER_IRQ] = 0.0;
++   v[CPU_METER_FREQUENCY] = NAN;
++   v[CPU_METER_TEMPERATURE] = NAN;
++   this->curItems = 4;
++   return m->busy[cpu];
++}
++
++void Platform_setMemoryValues(Meter* this) {
++   const CatikernelMachine* m = (const CatikernelMachine*) this->host;
++   this->total = m->super.totalMem;
++   this->values[MEMORY_CLASS_USED] = m->usedMem;
++   this->values[MEMORY_CLASS_CACHED] = m->cachedMem;
++   this->curItems = 2;
++}
++
++void Platform_setSwapValues(Meter* this) {
++   (void) this;
++}
++
++char* Platform_getProcessEnv(pid_t pid) {
++   (void) pid;
++   return NULL;
++}
++
++FileLocks_ProcessData* Platform_getProcessLocks(pid_t pid) {
++   (void) pid;
++   return NULL;
++}
++
++void Platform_getFileDescriptors(double* used, double* max) {
++   *used = NAN;
++   *max = NAN;
++}
++
++bool Platform_getDiskIO(DiskIOData* data) {
++   char name[64];
++   unsigned long long disks = Catikernel_number("hw.ndisks", 0);
++   memset(data, 0, sizeof(*data));
++   for (unsigned long long i = 0; i < disks; i++) {
++      xSnprintf(name, sizeof(name), "hw.disk.%llu.start", i);
++      if (Catikernel_number(name, 0) != 0)
++         continue; // a partition: what it does is counted for the whole disk, too
++      xSnprintf(name, sizeof(name), "hw.disk.%llu.readbytes", i);
++      data->totalBytesRead += Catikernel_number(name, 0);
++      xSnprintf(name, sizeof(name), "hw.disk.%llu.writtenbytes", i);
++      data->totalBytesWritten += Catikernel_number(name, 0);
++      data->numDisks++;
++   }
++   return disks != 0;
++}
++
++bool Platform_getNetworkIO(NetworkIOData* data) {
++   (void) data;
++   return false;
++}
++
++void Platform_getBattery(double* percent, ACPresence* isOnAC) {
++   *percent = NAN;
++   *isOnAC = AC_ERROR;
++}
++
++void Platform_getHostname(char* buffer, size_t size) {
++   (void) gethostname(buffer, size);
++}
++
++const char* Platform_getRelease(void) {
++   static char text[256];
++   struct utsname u;
++   if (!text[0] && uname(&u) == 0)
++      xSnprintf(text, sizeof(text), "%s %s [%s]", u.sysname, u.release, u.machine);
++   return text;
++}
+diff --git a/catikernel/Platform.h b/catikernel/Platform.h
+new file mode 100644
+index 0000000..3720e8c
+--- /dev/null
++++ b/catikernel/Platform.h
+@@ -0,0 +1,133 @@
++#ifndef HEADER_Platform
++#define HEADER_Platform
++/*
++htop - catikernel/Platform.h
++(C) 2014 Hisham H. Muhammad
++(C) 2015 David C. Hunt
++Released under the GNU GPLv2+, see the COPYING file
++in the source distribution for its full text.
++*/
++
++#include <stdbool.h>
++#include <sys/types.h>
++
++#include "Action.h"
++#include "BatteryMeter.h"
++#include "DiskIOMeter.h"
++#include "Hashtable.h"
++#include "MemoryMeter.h"
++#include "NetworkIOMeter.h"
++#include "ProcessLocksScreen.h"
++#include "SignalsPanel.h"
++#include "CommandLine.h"
++#include "generic/gettime.h"
++#include "catikernel/CatikernelProcess.h"
++
++
++extern const ScreenDefaults Platform_defaultScreens[];
++
++extern const unsigned int Platform_numberOfDefaultScreens;
++
++extern const SignalItem Platform_signals[];
++
++extern const unsigned int Platform_numberOfSignals;
++
++extern const MemoryClass Platform_memoryClasses[];
++
++extern const unsigned int Platform_numberOfMemoryClasses;
++
++extern const MeterClass* const Platform_meterTypes[];
++
++bool Platform_init(void);
++
++void Platform_done(void);
++
++void Platform_setBindings(Htop_Action* keys);
++
++int Platform_getUptime(void);
++
++void Platform_getLoadAverage(double* one, double* five, double* fifteen);
++
++pid_t Platform_getMaxPid(void);
++
++double Platform_setCPUValues(Meter* this, unsigned int cpu);
++
++void Platform_setMemoryValues(Meter* this);
++
++void Platform_setSwapValues(Meter* this);
++
++char* Platform_getProcessEnv(pid_t pid);
++
++FileLocks_ProcessData* Platform_getProcessLocks(pid_t pid);
++
++void Platform_getFileDescriptors(double* used, double* max);
++
++bool Platform_getDiskIO(DiskIOData* data);
++
++bool Platform_getNetworkIO(NetworkIOData* data);
++
++void Platform_getBattery(double* percent, ACPresence* isOnAC);
++
++void Platform_getHostname(char* buffer, size_t size);
++
++const char* Platform_getRelease(void);
++
++static inline const char* Platform_getFailedState(void) {
++   return NULL;
++}
++
++#define PLATFORM_LONG_OPTIONS
++
++static inline void Platform_longOptionsUsage(ATTR_UNUSED const char* name) { }
++
++static inline CommandLineStatus Platform_getLongOption(ATTR_UNUSED int opt, ATTR_UNUSED int argc, ATTR_UNUSED char** argv) {
++   return STATUS_ERROR_EXIT;
++}
++
++static inline void Platform_gettime_realtime(struct timespec* tv, uint64_t* msec) {
++   Generic_gettime_realtime(tv, msec);
++}
++
++static inline void Platform_gettime_monotonic(uint64_t* msec) {
++   Generic_gettime_monotonic(msec);
++}
++
++static inline Hashtable* Platform_dynamicMeters(void) {
++   return NULL;
++}
++
++static inline void Platform_dynamicMetersDone(ATTR_UNUSED Hashtable* table) { }
++
++static inline void Platform_dynamicMeterInit(ATTR_UNUSED Meter* meter) { }
++
++static inline void Platform_dynamicMeterUpdateValues(ATTR_UNUSED Meter* meter) { }
++
++static inline void Platform_dynamicMeterDisplay(ATTR_UNUSED const Meter* meter, ATTR_UNUSED RichString* out) { }
++
++static inline Hashtable* Platform_dynamicColumns(void) {
++   return NULL;
++}
++
++static inline void Platform_dynamicColumnsDone(ATTR_UNUSED Hashtable* table) { }
++
++static inline const char* Platform_dynamicColumnName(ATTR_UNUSED unsigned int key) {
++   return NULL;
++}
++
++static inline bool Platform_dynamicColumnWriteField(ATTR_UNUSED const Process* proc, ATTR_UNUSED RichString* str, ATTR_UNUSED unsigned int key) {
++   return false;
++}
++
++static inline Hashtable* Platform_dynamicScreens(void) {
++   return NULL;
++}
++
++static inline void Platform_defaultDynamicScreens(ATTR_UNUSED Settings* settings) { }
++
++static inline void Platform_addDynamicScreen(ATTR_UNUSED ScreenSettings* ss) { }
++
++static inline void Platform_addDynamicScreenAvailableColumns(ATTR_UNUSED Panel* availableColumns, ATTR_UNUSED const char* screen) { }
++
++static inline void Platform_dynamicScreensDone(ATTR_UNUSED Hashtable* screens) { }
++
++#endif
+diff --git a/catikernel/ProcessField.h b/catikernel/ProcessField.h
+new file mode 100644
+index 0000000..77cf9c8
+--- /dev/null
++++ b/catikernel/ProcessField.h
+@@ -0,0 +1,15 @@
++#ifndef HEADER_UnsupportedProcessField
++#define HEADER_UnsupportedProcessField
++/*
++htop - catikernel/ProcessField.h
++(C) 2020 htop dev team
++Released under the GNU GPLv2+, see the COPYING file
++in the source distribution for its full text.
++*/
++
++
++#define PLATFORM_PROCESS_FIELDS  \
++   // End of list
++
++
++#endif /* HEADER_UnsupportedProcessField */
+diff --git a/configure.ac b/configure.ac
+index c3c5989..86e2553 100644
+--- a/configure.ac
++++ b/configure.ac
+@@ -60,6 +60,10 @@ solaris*)
+    my_htop_platform=solaris
+    AC_DEFINE([HTOP_SOLARIS], [], [Building for Solaris.])
+    ;;
++*elf*|catikernel*)
++   my_htop_platform=catikernel
++   AC_DEFINE([HTOP_CATIKERNEL], [], [Building for catikernel.])
++   ;;
+ *)
+    my_htop_platform=unsupported
+    AC_DEFINE([HTOP_UNSUPPORTED], [], [Building for an unsupported platform.])
+@@ -1797,6 +1801,7 @@ AM_CONDITIONAL([HTOP_OPENBSD], [test "$my_htop_platform" = openbsd])
+ AM_CONDITIONAL([HTOP_DARWIN], [test "$my_htop_platform" = darwin])
+ AM_CONDITIONAL([HTOP_SOLARIS], [test "$my_htop_platform" = solaris])
+ AM_CONDITIONAL([HTOP_PCP], [test "$my_htop_platform" = pcp])
++AM_CONDITIONAL([HTOP_CATIKERNEL], [test "$my_htop_platform" = catikernel])
+ AM_CONDITIONAL([HTOP_UNSUPPORTED], [test "$my_htop_platform" = unsupported])
+ 
+ AC_SUBST(my_htop_platform)

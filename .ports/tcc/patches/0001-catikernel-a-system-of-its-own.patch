@@ -1,0 +1,165 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ports <ports@localhost>
+Date: Thu, 31 Dec 2026 01:35:18 +0800
+Subject: [PATCH] catikernel: a system of its own
+
+
+diff --git a/configure b/configure
+index c63c740..2613204 100755
+--- a/configure
++++ b/configure
+@@ -358,6 +358,9 @@ case "$cpu" in
+ esac
+ 
+ case $targetos in
++  catikernel)
++    confvars_set catikernel
++    ;;
+   Darwin)
+     confvars_set OSX dwarf=4
+     default_conf "codesign"
+@@ -672,6 +675,7 @@ for v in $cpu $confvars ; do
+     CONFIG_WIN32=yes)       print_num TCC_TARGET_PE 1 ;;
+     CONFIG_OSX=yes)         print_num TCC_TARGET_MACHO 1 ;;
+     CONFIG_Android=yes)     print_num TARGETOS_ANDROID 1 ;;
++    CONFIG_catikernel=yes)  print_num TARGETOS_catikernel 1 ;;
+     CONFIG_BSD=yes)         print_num TARGETOS_$targetos 1
+       case "$targetos" in
+         FreeBSD)    default tcc_elfinterp "/libexec/ld-elf.so.1";;
+diff --git a/conftest.c b/conftest.c
+index a4450d5..1b967e7 100644
+--- a/conftest.c
++++ b/conftest.c
+@@ -20,6 +20,7 @@ const char *platform_macros[] = {
+     "__FreeBSD_kernel__",   "TARGETOS_FreeBSD_kernel",
+     "__OpenBSD__",          "TARGETOS_OpenBSD",
+     "__NetBSD__",           "TARGETOS_NetBSD",
++    "__catikernel__",       "TARGETOS_catikernel",
+     "__linux__",            "TARGETOS_Linux",
+     "__ANDROID__",          "TARGETOS_ANDROID",
+ 
+diff --git a/include/tccdefs.h b/include/tccdefs.h
+index 9b27dc5..01793af 100644
+--- a/include/tccdefs.h
++++ b/include/tccdefs.h
+@@ -38,7 +38,7 @@
+     #define __SIZE_TYPE__ unsigned long
+     #define __PTRDIFF_TYPE__ long
+     #define __LP64__ 1
+-# if defined __linux__
++# if defined __linux__ || defined __catikernel__
+     #define __INT64_TYPE__ long
+ # else /* APPLE, BSD */
+     #define __INT64_TYPE__ long long
+@@ -60,7 +60,7 @@
+ #if defined _WIN32
+     #define __WCHAR_TYPE__ unsigned short
+     #define __WINT_TYPE__ unsigned short
+-#elif defined __linux__
++#elif defined __linux__ || defined __catikernel__
+     #define __WCHAR_TYPE__ int
+     #define __WINT_TYPE__ unsigned int
+ #else
+@@ -128,6 +128,35 @@
+ #elif defined __ANDROID__
+     #define  BIONIC_IOCTL_NO_SIGNEDNESS_OVERLOAD
+ 
++#elif defined __catikernel__
++    /* what math.h, byteswap.h and endian.h use */
++    #define __builtin_inff() 1e50f
++    #define __builtin_isnan(x) ({ __typeof__(x) __v = (x); __v != __v; })
++    #define __builtin_isfinite(x) ({ __typeof__(x) __v = (x); __v - __v == 0; })
++    #define __builtin_isinf(x) ({ __typeof__(x) __v = (x); __v == __v && __v - __v != 0; })
++    #define __builtin_isnormal(x) (__builtin_fpclassify(0, 0, 1, 0, 0, x))
++    #define __builtin_fpclassify(nan, inf, normal, sub, zero, x) ({ __typeof__(x) __v = (x); \
++        long double __a = __v < 0 ? -(long double)__v : __v; __v != __v ? (nan) : __v - __v != 0 ? (inf) : \
++        __v == 0 ? (zero) : __a < (sizeof(__v) == 4 ? 1.17549435e-38F : sizeof(__v) == 8 ? \
++        2.2250738585072014e-308 : 3.36210314311209350626e-4932L) ? (sub) : (normal); })
++#if defined __x86_64__
++    #define __builtin_signbit(x) ({ __typeof__(x) __v = (x); \
++        ((unsigned char *)&__v)[sizeof(__v) == 16 ? 9 : sizeof(__v) - 1] >> 7; })
++#else
++    #define __builtin_signbit(x) ({ __typeof__(x) __v = (x); ((unsigned char *)&__v)[sizeof(__v) - 1] >> 7; })
++#endif
++    #define __builtin_isunordered(x, y) (__builtin_isnan(x) || __builtin_isnan(y))
++    #define __builtin_isgreater(x, y) ((x) > (y))
++    #define __builtin_isgreaterequal(x, y) ((x) >= (y))
++    #define __builtin_isless(x, y) ((x) < (y))
++    #define __builtin_islessequal(x, y) ((x) <= (y))
++    #define __builtin_islessgreater(x, y) ((x) < (y) || (x) > (y))
++    #define __builtin_bswap16(x) ((unsigned short)((unsigned short)(x) >> 8 | (unsigned short)(x) << 8))
++    #define __builtin_bswap32(x) ({ unsigned __v = (x); \
++        __v >> 24 | (__v >> 8 & 0xff00) | (__v << 8 & 0xff0000) | __v << 24; })
++    #define __builtin_bswap64(x) ({ unsigned long __w = (x); \
++        (unsigned long)__builtin_bswap32(__w) << 32 | __builtin_bswap32(__w >> 32); })
++
+ #else
+     /* Linux */
+ 
+diff --git a/libtcc.c b/libtcc.c
+index f48f203..a3218f9 100644
+--- a/libtcc.c
++++ b/libtcc.c
+@@ -1809,6 +1809,8 @@ static const char dumpmachine_str[] =
+     "openbsd"
+ #elif TARGETOS_NetBSD
+     "netbsd"
++#elif TARGETOS_catikernel
++    "catikernel"
+ #elif CONFIG_TCC_MUSL
+     "linux-musl"
+ #else
+diff --git a/tcc.c b/tcc.c
+index 938c6e8..6976489 100644
+--- a/tcc.c
++++ b/tcc.c
+@@ -204,6 +204,8 @@ static const char version[] =
+         " OpenBSD"
+ #elif TARGETOS_NetBSD
+         " NetBSD"
++#elif TARGETOS_catikernel
++        " catikernel"
+ #else
+         " Linux"
+ #endif
+diff --git a/tcc.h b/tcc.h
+index 7e130fd..efc3011 100644
+--- a/tcc.h
++++ b/tcc.h
+@@ -224,7 +224,7 @@ extern long double strtold (const char *__nptr, char **__endptr);
+     || defined TARGETOS_NetBSD \
+     || defined TARGETOS_FreeBSD_kernel
+ # define TARGETOS_BSD 1
+-#elif !(defined TCC_TARGET_PE || defined TCC_TARGET_MACHO)
++#elif !(defined TCC_TARGET_PE || defined TCC_TARGET_MACHO || defined TARGETOS_catikernel)
+ # define TARGETOS_Linux 1 /* for tccdefs_.h */
+ #endif
+ 
+diff --git a/tccelf.c b/tccelf.c
+index e5a2244..a50a13c 100644
+--- a/tccelf.c
++++ b/tccelf.c
+@@ -2182,6 +2182,9 @@ static void tcc_add_linker_symbols(TCCState *s1)
+ #if TARGETOS_OpenBSD
+     set_global_sym(s1, "__executable_start", NULL, ELF_START_ADDR);
+ #endif
++#if TARGETOS_catikernel
++    set_global_sym(s1, "__ehdr_start", NULL, ELF_START_ADDR);
++#endif
+ 
+ #ifdef TCC_TARGET_RISCV64
+     /* XXX should be .sdata+0x800, not .data+0x800 */
+diff --git a/tccpp.c b/tccpp.c
+index 538fa05..d65c79b 100644
+--- a/tccpp.c
++++ b/tccpp.c
+@@ -3559,6 +3559,9 @@ static const char * const target_os_defs =
+     "__NetBSD__\0"
+ # elif TARGETOS_OpenBSD
+     "__OpenBSD__\0"
++# elif TARGETOS_catikernel
++    "__catikernel__\0"
++    "__ELF__\0"
+ # else
+     "__linux__\0"
+     "__linux\0"

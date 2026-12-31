@@ -1,0 +1,29 @@
+version = "0.9.28rc.20261227"
+about = "a small and fast C compiler"
+license = "LGPL-2.1-or-later"
+uses = ["libc"]
+build = '''
+O="--cpu=$ARCH --targetos=catikernel --prefix=/usr --config-bcheck=no --config-backtrace=no --enable-static"
+# one that runs here makes the library of functions that the programs need
+mkdir here
+(cd here && CFLAGS= CPPFLAGS= LDFLAGS= ../configure $O --cc="$BUILD_CC" --sysincludepaths="{B}/include:$LIBC/include" &&
+	make -j"$JOBS" tcc && make libtcc1.a)
+./configure $O --cc="$CC" --ar="$AR" --extra-cflags="$CFLAGS $CPPFLAGS -DCONFIG_TCC_STATIC" --tcc-switches=-static \
+	--sysincludepaths="{B}/include:/usr/local/include:/usr/include" --libpaths="{B}:/usr/local/lib:/usr/lib" --crtprefix=/usr/lib
+cp here/tccdefs_.h here/c2str.exe . && touch c2str.exe tccdefs_.h
+make -j"$JOBS" tcc
+mkdir -p "$DEST/usr/bin" "$DEST/usr/lib/tcc/include"
+cp tcc "$DEST/usr/bin/"
+ln -s tcc "$DEST/usr/bin/cc"
+# what scripts and makefiles look for beside a compiler
+printf '#!/bin/sh\nexec tcc -ar "$@"\n' > "$DEST/usr/bin/ar"
+printf '#!/bin/sh\nexec tcc -nostdlib "$@"\n' > "$DEST/usr/bin/ld"
+printf '#!/bin/sh\n' > "$DEST/usr/bin/ranlib"
+chmod 755 "$DEST/usr/bin/ar" "$DEST/usr/bin/ld" "$DEST/usr/bin/ranlib"
+cp include/*.h "$DEST/usr/lib/tcc/include/"
+cp here/libtcc1.a here/runmain.o "$DEST/usr/lib/tcc/"
+'''
+
+[source]
+git = "https://repo.or.cz/tinycc.git"
+commit = "ec246b34fea6d0ff5851f954194a9cfa392067ce"
