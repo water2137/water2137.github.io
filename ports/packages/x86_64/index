@@ -1,6 +1,6 @@
 catikernel packages 1
 arch x86_64
-serial 1798693012
+serial 1798697204
 
 package bash
 version 5.3.20
@@ -19,6 +19,15 @@ about gets files from the web, a program and a library
 file curl-8.24.0.tgz
 size 1376232
 sha256 632a225a0260df1198026fcdd21c8f19b68b4a5e6070236a870ee08803c110b9
+
+package fastfetch
+version 2.74.0
+build 43540ae17741be6c
+license MIT
+about shows the system, beside a cat
+file fastfetch-2.74.0.tgz
+size 833031
+sha256 83313d288e5d20b60976668c24dc3a99bc35ef4acdc8e0bf2f798b29e3b31199
 
 package git
 version 2.98.0

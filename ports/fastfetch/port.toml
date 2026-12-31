@@ -1,0 +1,29 @@
+version = "2.74.0"
+about = "shows the system, beside a cat"
+license = "MIT"
+build = '''
+# with cmake; the names of graphics cards come from the pci.ids of the machine that builds it, if it has one
+ids=OFF
+mkdir -p out
+for i in /usr/share/hwdata/pci.ids /usr/share/misc/pci.ids; do
+	if [ -f "$i" ]; then cp "$i" out/pci.ids; ids=ON; break; fi
+done
+# nothing of what this machine has
+off=
+for i in VULKAN WAYLAND XCB_RANDR XRANDR DRM VADRM VAX11 VDPAU GIO DCONF EET DBUS SQLITE3 RPM EGL GLX OPENCL FREETYPE ELF \
+	IMAGE_LOGO SIXEL CHAFA ZLIB LUA LIBZFS WORDEXP SYSTEM_YYJSON LTO; do
+	off="$off -DENABLE_$i=OFF"
+done
+cmake -S . -B out $off -DCMAKE_DISABLE_FIND_PACKAGE_PkgConfig=ON -DCMAKE_SYSTEM_NAME=Catikernel -DCMAKE_SYSTEM_PROCESSOR="$ARCH" -DCMAKE_BUILD_TYPE=Release \
+	-DCMAKE_C_COMPILER="$CC" -DCMAKE_AR="$(command -v "$AR")" -DCMAKE_RANLIB="$(command -v "$RANLIB")" -DCMAKE_C_FLAGS="$CFLAGS" \
+	-DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_SYSCONFDIR=/etc -DBINARY_LINK_TYPE=static \
+	-DENABLE_EMBEDDED_PCIIDS=$ids -DBUILD_FLASHFETCH=OFF -DBUILD_TESTS=OFF
+cmake --build out -j "$JOBS" --target fastfetch
+mkdir -p "$DEST/usr/bin" "$DEST/usr/share/licenses/fastfetch"
+"$STRIP" -o "$DEST/usr/bin/fastfetch" out/fastfetch
+cp LICENSE "$DEST/usr/share/licenses/fastfetch/"
+'''
+
+[source]
+git = "https://github.com/fastfetch-cli/fastfetch"
+commit = "870cc8e7d337495037994b16e1e39f109ca1bd30"

@@ -1,0 +1,683 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ports <ports@localhost>
+Date: Thu, 31 Dec 2026 14:05:07 +0800
+Subject: [PATCH] catikernel: a platform
+
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 2dadbab..4304538 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -45,6 +45,8 @@ elseif("${CMAKE_SYSTEM_NAME}" STREQUAL "Haiku")
+     set(Haiku TRUE CACHE BOOL "..." FORCE)
+ elseif("${CMAKE_SYSTEM_NAME}" STREQUAL "GNU")
+     set(GNU TRUE CACHE BOOL "..." FORCE)
++elseif("${CMAKE_SYSTEM_NAME}" STREQUAL "Catikernel")
++    set(Catikernel TRUE CACHE BOOL "..." FORCE)
+ elseif(APPLE)
+     # iOS, iPadOS and tvOS share one SDK layout and are all built from the `iOS` block below. The SDK
+     # is asked rather than CMAKE_SYSTEM_NAME: that is only iOS / tvOS when CMake drives the cross build
+@@ -1494,6 +1496,59 @@ elseif(WIN32)
+             src/logo/image/wic.cpp
+         )
+     endif()
++elseif(Catikernel)
++    list(APPEND LIBFASTFETCH_SRC
++        src/common/catikernel/detect.c
++        src/common/impl/io_unix.c
++        src/common/impl/networking_linux.c
++        src/common/impl/processing_linux.c
++        src/common/impl/FFPlatform_unix.c
++        src/common/impl/binary_linux.c
++        src/common/impl/kmod_nosupport.c
++        src/detection/battery/battery_nosupport.c
++        src/detection/bios/bios_nosupport.c
++        src/detection/bluetooth/bluetooth_nosupport.c
++        src/detection/bluetoothradio/bluetoothradio_nosupport.c
++        src/detection/board/board_nosupport.c
++        src/detection/bootmgr/bootmgr_nosupport.c
++        src/detection/brightness/brightness_nosupport.c
++        src/detection/btrfs/btrfs_nosupport.c
++        src/detection/camera/camera_nosupport.c
++        src/detection/chassis/chassis_nosupport.c
++        src/detection/codec/codec_nosupport.c
++        src/detection/cpucache/cpucache_nosupport.c
++        src/detection/cursor/cursor_nosupport.c
++        src/detection/de/de_nosupport.c
++        src/detection/font/font_nosupport.c
++        src/detection/gamepad/gamepad_nosupport.c
++        src/detection/host/host_nosupport.c
++        src/detection/icons/icons_nosupport.c
++        src/detection/input/input_nosupport.c
++        src/detection/libc/libc_nosupport.c
++        src/detection/lm/lm_nosupport.c
++        src/detection/media/media_nosupport.c
++        src/detection/netio/netio_nosupport.c
++        src/detection/npu/npu_nosupport.c
++        src/detection/opengl/opengl_nosupport.c
++        src/detection/physicalmemory/physicalmemory_nosupport.c
++        src/detection/poweradapter/poweradapter_nosupport.c
++        src/detection/powerprofile/powerprofile_nosupport.c
++        src/detection/sound/sound_nosupport.c
++        src/detection/terminalfont/terminalfont_nosupport.c
++        src/detection/theme/theme_nosupport.c
++        src/detection/tpm/tpm_nosupport.c
++        src/detection/wallpaper/wallpaper_nosupport.c
++        src/detection/wifi/wifi_nosupport.c
++        src/detection/wmtheme/wmtheme_nosupport.c
++        src/detection/wm/wm_nosupport.c
++        src/detection/dns/dns_linux.c
++        src/detection/gpu/gpu_pci.c
++        src/detection/loadavg/loadavg_sunos.c
++        src/detection/locale/locale_linux.c
++        src/detection/localip/localip_linux.c
++        src/detection/terminalshell/terminalshell_linux.c
++        src/detection/terminalsize/terminalsize_linux.c
++    )
+ elseif(SunOS)
+     list(APPEND LIBFASTFETCH_SRC
+         src/common/impl/dbus.c
+@@ -1949,7 +2004,7 @@ elseif(NetBSD)
+     target_compile_definitions(libfastfetch PUBLIC _GNU_SOURCE)
+     set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Wno-char-subscripts")
+     set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -Wl,-rpath,/usr/X11R7/lib -Wl,-rpath,/usr/pkg/lib") # ditto
+-elseif(Haiku)
++elseif(Haiku OR Catikernel)
+     target_compile_definitions(libfastfetch PUBLIC _GNU_SOURCE)
+ elseif(GNU)
+     # On Hurd PATH_MAX is not defined. Set an arbitrary limit as workaround.
+diff --git a/src/common/catikernel/detect.c b/src/common/catikernel/detect.c
+new file mode 100644
+index 0000000..580ad8e
+--- /dev/null
++++ b/src/common/catikernel/detect.c
+@@ -0,0 +1,359 @@
++// All that is looked for in another way on catikernel.
++
++#include "kernel.h"
++#include "common/io.h"
++#include "common/netif.h"
++#include "common/strutil.h"
++#include "common/time.h"
++#include "detection/cpu/cpu.h"
++#include "detection/cpuusage/cpuusage.h"
++#include "detection/disk/disk.h"
++#include "detection/diskio/diskio.h"
++#include "detection/displayserver/displayserver.h"
++#include "detection/gpu/gpu.h"
++#include "detection/initsystem/initsystem.h"
++#include "detection/memory/memory.h"
++#include "detection/os/os.h"
++#include "detection/packages/packages.h"
++#include "detection/physicaldisk/physicaldisk.h"
++#include "detection/processes/processes.h"
++#include "detection/swap/swap.h"
++#include "detection/top/top.h"
++#include "detection/uptime/uptime.h"
++#include "detection/users/users.h"
++
++#include <arpa/inet.h>
++#include <dirent.h>
++#include <ifaddrs.h>
++#include <sys/socket.h>
++#include <sys/statvfs.h>
++#include <unistd.h>
++
++#if __x86_64__
++    #include <cpuid.h>
++#endif
++
++// "hw.disk.%u.name" and the like
++static bool textOf(FFstrbuf* to, const char* format, uint32_t i) {
++    char key[64];
++    snprintf(key, sizeof(key), format, i);
++    return ffKernelText(key, to);
++}
++
++static uint64_t numberOf(const char* format, uint32_t i) {
++    char key[64];
++    snprintf(key, sizeof(key), format, i);
++    return ffKernelNumber(key);
++}
++
++void ffDetectOSImpl(FFOSResult* os) {
++    ffStrbufSetStatic(&os->name, "catikernel");
++    ffStrbufSetStatic(&os->id, "catikernel");
++    ffKernelText("kern.osrelease", &os->versionID);
++    ffKernelText("kern.version", &os->buildID); // "DEV (25a6c8f)", or only the last
++    ffStrbufSet(&os->version, &os->versionID);
++    uint32_t tag = ffStrbufFirstIndexC(&os->buildID, '(');
++    if (tag > 0 && tag < os->buildID.length) {
++        ffStrbufAppendF(&os->version, " %.*s", (int) tag, os->buildID.chars);
++        ffStrbufTrimRightSpace(&os->version);
++    }
++    ffStrbufSetF(&os->prettyName, "catikernel %s", os->version.chars);
++}
++
++const char* ffDetectCPUImpl([[maybe_unused]] const FFCPUOptions* options, FFCPUResult* cpu) {
++    ffKernelText("hw.model", &cpu->name);
++#if __x86_64__
++    unsigned text[13] = {};
++    unsigned most = __get_cpuid_max(0x80000000, nullptr);
++    if (most >= 0x80000004) {
++        for (unsigned i = 0; i < 3; ++i) {
++            __get_cpuid(0x80000002 + i, &text[i * 4], &text[i * 4 + 1], &text[i * 4 + 2], &text[i * 4 + 3]);
++        }
++        ffStrbufSetS(&cpu->name, (const char*) text);
++        ffStrbufTrimSpace(&cpu->name);
++    }
++    unsigned a, vendor[4] = {};
++    if (__get_cpuid(0, &a, &vendor[0], &vendor[2], &vendor[1])) {
++        ffStrbufSetS(&cpu->vendor, (const char*) vendor);
++    }
++#endif
++    ffCPUDetectByCpuid(cpu);
++    cpu->packages = 1;
++    cpu->coresLogical = (uint16_t) ffKernelNumber("hw.ncpufound");
++    cpu->coresOnline = (uint16_t) ffKernelNumber("hw.ncpu");
++    cpu->coresPhysical = cpu->coresLogical;
++    cpu->numaNodes = (uint16_t) ffKernelNumber("hw.nnodes");
++    return nullptr;
++}
++
++const char* ffGetCpuUsageInfo(FFlist* cpuTimes) {
++    uint32_t count = (uint32_t) ffKernelNumber("hw.ncpu");
++    for (uint32_t i = 0; i < count; ++i) {
++        struct timespec now;
++        clock_gettime(CLOCK_MONOTONIC, &now);
++        uint64_t all = (uint64_t) now.tv_sec * 1000000000 + (uint64_t) now.tv_nsec;
++        uint64_t idle = numberOf("hw.cpu.%u.idle", i);
++        FFCpuUsageInfo* info = FF_LIST_ADD(FFCpuUsageInfo, *cpuTimes);
++        info->totalAll = all;
++        info->inUseAll = all > idle ? all - idle : 0;
++    }
++    return nullptr;
++}
++
++const char* ffDetectMemory(FFMemoryResult* ram) {
++    ram->bytesTotal = ffKernelNumber("hw.physmem");
++    uint64_t free_ = ffKernelNumber("hw.freemem") + ffKernelNumber("vm.cachebytes");
++    ram->bytesUsed = ram->bytesTotal > free_ ? ram->bytesTotal - free_ : 0;
++    return nullptr;
++}
++
++const char* ffDetectSwap([[maybe_unused]] FFlist* result) {
++    return nullptr; // there is none
++}
++
++const char* ffDetectUptime(FFUptimeResult* result) {
++    struct timespec now;
++    clock_gettime(CLOCK_MONOTONIC, &now);
++    result->uptime = (uint64_t) now.tv_sec * 1000 + (uint64_t) now.tv_nsec / 1000000;
++    result->bootTime = ffTimeGetNow() - result->uptime;
++    return nullptr;
++}
++
++const char* ffDetectProcesses([[maybe_unused]] const FFProcessesOptions* options, FFProcessesResult* result) {
++    result->processes = (uint32_t) ffKernelNumber("kern.nprocs");
++    result->threads = (uint32_t) ffKernelNumber("kern.nthreads");
++    return nullptr;
++}
++
++const char* ffTopGetProcessSnapshot(FFlist* snapshots, [[maybe_unused]] FFTopTypes showTypes) {
++    FF_STRBUF_AUTO_DESTROY list = ffStrbufCreate();
++    FF_STRBUF_AUTO_DESTROY status = ffStrbufCreate();
++    if (!ffKernelText("kern.proc.list", &list)) {
++        return "kern.proc.list cannot be read";
++    }
++    for (char* at = list.chars;;) {
++        char* end;
++        uint32_t pid = (uint32_t) strtoul(at, &end, 10);
++        if (end == at) {
++            break;
++        }
++        at = end;
++        if (!textOf(&status, "kern.proc.%u.status", pid)) {
++            continue; // it has just ended
++        }
++        FFTopProcessSnapshot* item = FF_LIST_ADD(FFTopProcessSnapshot, *snapshots);
++        *item = (FFTopProcessSnapshot) { .pid = pid };
++        ffStrbufInit(&item->name);
++        ffKernelName(&status, &item->name);
++        item->cpuTime = ffKernelField(&status, "\nTime:\t") / 1000000;
++        item->memBytes = ffKernelField(&status, "\nVmRSS:\t") * 1024;
++        item->startTime = ffKernelField(&status, "\nStarted:\t");
++        item->threads = (uint32_t) ffKernelField(&status, "\nThreads:\t");
++    }
++    return nullptr;
++}
++
++const char* ffDetectInitSystem(FFInitSystemResult* result) {
++    FF_STRBUF_AUTO_DESTROY status = ffStrbufCreate();
++    if (!ffKernelText("kern.proc.1.status", &status)) {
++        return "kern.proc.1.status cannot be read";
++    }
++    result->pid = 1;
++    ffKernelName(&status, &result->name);
++    ffKernelText("kern.proc.1.args", &result->exe);
++    ffStrbufRecalculateLength(&result->exe);
++    return nullptr;
++}
++
++void ffDetectPackagesImpl(FFPackagesResult* result, FFPackagesOptions* options) {
++    if (!FF_PACKAGES_IS_ENABLED(options, PKG)) {
++        return;
++    }
++    // a file for each, and some of its own with a dot
++    FF_AUTO_CLOSE_DIR DIR* dir = opendir("/var/db/pkg");
++    struct dirent* entry;
++    while (dir && (entry = readdir(dir)) != nullptr) {
++        result->pkg += entry->d_name[0] != '.';
++    }
++}
++
++const char* ffDetectDisksImpl(FFDiskOptions* options, FFlist* disks) {
++    uint32_t count = (uint32_t) ffKernelNumber("vfs.nmounts");
++    FF_STRBUF_AUTO_DESTROY path = ffStrbufCreate();
++    FF_STRBUF_AUTO_DESTROY kind = ffStrbufCreate();
++    for (uint32_t i = 0; i < count; ++i) {
++        struct statvfs fs;
++        if (!textOf(&path, "vfs.mount.%u.path", i) || !textOf(&kind, "vfs.mount.%u.kind", i) ||
++            ffStrbufEqualS(&path, "/dev") || statvfs(path.chars, &fs) != 0 || fs.f_blocks == 0) {
++            continue;
++        }
++        if (options->folders.length && !ffStrbufSeparatedContain(&options->folders, &path, FF_DISK_FOLDER_SEPARATOR)) {
++            continue;
++        }
++        if (options->hideFolders.length && ffDiskMatchesFolderPatterns(&options->hideFolders, path.chars, FF_DISK_FOLDER_SEPARATOR)) {
++            continue;
++        }
++        if (options->hideFS.length && ffStrbufSeparatedContain(&options->hideFS, &kind, ':')) {
++            continue;
++        }
++        FFDisk* disk = FF_LIST_ADD(FFDisk, *disks);
++        *disk = (FFDisk) {
++            .type = FF_DISK_VOLUME_TYPE_REGULAR_BIT,
++            .bytesFree = (uint64_t) fs.f_bfree * fs.f_frsize,
++            .bytesTotal = (uint64_t) fs.f_blocks * fs.f_frsize,
++            .filesUsed = fs.f_files - fs.f_ffree,
++            .filesTotal = fs.f_files,
++        };
++        if (fs.f_flag & ST_RDONLY) {
++            disk->type |= FF_DISK_VOLUME_TYPE_READONLY_BIT;
++        }
++        ffStrbufInitCopy(&disk->mountpoint, &path);
++        ffStrbufInitCopy(&disk->filesystem, &kind);
++        ffStrbufInit(&disk->mountFrom);
++        ffStrbufInit(&disk->name);
++    }
++    return nullptr;
++}
++
++const char* ffDetectPhysicalDisk(FFlist* result, FFPhysicalDiskOptions* options) {
++    uint32_t count = (uint32_t) ffKernelNumber("hw.ndisks");
++    FF_STRBUF_AUTO_DESTROY name = ffStrbufCreate();
++    for (uint32_t i = 0; i < count; ++i) {
++        if (numberOf("hw.disk.%u.start", i) != 0 || !textOf(&name, "hw.disk.%u.name", i)) {
++            continue; // a partition
++        }
++        FFPhysicalDiskType type = FF_PHYSICALDISK_TYPE_NONE;
++        type |= numberOf("hw.disk.%u.readonly", i) ? FF_PHYSICALDISK_TYPE_READONLY : FF_PHYSICALDISK_TYPE_READWRITE;
++        if (options->hideType & type) {
++            continue;
++        }
++        FFPhysicalDiskResult* disk = FF_LIST_ADD(FFPhysicalDiskResult, *result);
++        *disk = (FFPhysicalDiskResult) {
++            .type = type,
++            .size = numberOf("hw.disk.%u.size", i),
++            .temperature = FF_PHYSICALDISK_TEMP_UNSET,
++            .percentUsed = FF_PHYSICALDISK_PERCENT_UNSET,
++            .availableSpare = FF_PHYSICALDISK_PERCENT_UNSET,
++            .criticalWarning = FF_PHYSICALDISK_WARNING_UNSET,
++        };
++        ffStrbufInit(&disk->name);
++        ffStrbufInit(&disk->interconnect);
++        ffStrbufInit(&disk->serial);
++        ffStrbufInit(&disk->revision);
++        ffStrbufInitF(&disk->devPath, "/dev/%s", name.chars);
++        if (!textOf(&disk->name, "hw.disk.%u.model", i) || disk->name.length == 0) {
++            ffStrbufSet(&disk->name, &name);
++        }
++    }
++    return nullptr;
++}
++
++const char* ffDiskIOGetIoCounters(FFlist* result, FFDiskIOOptions* options) {
++    uint32_t count = (uint32_t) ffKernelNumber("hw.ndisks");
++    FF_STRBUF_AUTO_DESTROY name = ffStrbufCreate();
++    for (uint32_t i = 0; i < count; ++i) {
++        if (numberOf("hw.disk.%u.start", i) != 0 || !textOf(&name, "hw.disk.%u.name", i) ||
++            (options->namePrefix.length && !ffStrbufStartsWith(&name, &options->namePrefix))) {
++            continue;
++        }
++        FFDiskIOResult* disk = FF_LIST_ADD(FFDiskIOResult, *result);
++        ffStrbufInitCopy(&disk->name, &name);
++        ffStrbufInitF(&disk->devPath, "/dev/%s", name.chars);
++        disk->bytesRead = numberOf("hw.disk.%u.readbytes", i);
++        disk->bytesWritten = numberOf("hw.disk.%u.writtenbytes", i);
++        disk->readCount = numberOf("hw.disk.%u.reads", i);
++        disk->writeCount = numberOf("hw.disk.%u.writes", i);
++    }
++    return nullptr;
++}
++
++const char* ffDetectGPUImpl([[maybe_unused]] const FFGPUOptions* options, FFlist* gpus) {
++    uint32_t count = (uint32_t) ffKernelNumber("hw.npci");
++    FF_STRBUF_AUTO_DESTROY text = ffStrbufCreate();
++    for (uint32_t i = 0; i < count; ++i) {
++        // "vga 1af4:1050 at pci0 dev 2 function 0: rev 1, ..."
++        unsigned vendor, product, bus, slot, function;
++        if (!textOf(&text, "hw.pci.%u", i)) {
++            continue;
++        }
++        const char* at = strstr(text.chars, " at pci");
++        if ((!ffStrbufStartsWithS(&text, "vga ") && !ffStrbufStartsWithS(&text, "3d ") && !ffStrbufStartsWithS(&text, "display ")) || !at || at - text.chars < 9 || // the two numbers
++            sscanf(at - 9, "%4x:%4x at pci%u dev %u function %u", &vendor, &product, &bus, &slot, &function) != 5) {
++            continue;
++        }
++        FFGPUResult* gpu = FF_LIST_ADD(FFGPUResult, *gpus);
++        *gpu = (FFGPUResult) {
++            .type = FF_GPU_TYPE_UNKNOWN,
++            .temperature = FF_GPU_TEMP_UNSET,
++            .coreUsage = FF_GPU_CORE_USAGE_UNSET,
++            .coreCount = FF_GPU_CORE_COUNT_UNSET,
++            .frequency = FF_GPU_FREQUENCY_UNSET,
++            .dedicated = { FF_GPU_VMEM_SIZE_UNSET, FF_GPU_VMEM_SIZE_UNSET },
++            .shared = { FF_GPU_VMEM_SIZE_UNSET, FF_GPU_VMEM_SIZE_UNSET },
++            .deviceId = ffGPUPciAddr2Id(0, bus, slot, function),
++        };
++        ffStrbufInitStatic(&gpu->vendor, ffGPUGetVendorString(vendor));
++        ffStrbufInit(&gpu->name);
++        ffStrbufInit(&gpu->driver);
++        ffStrbufInit(&gpu->memoryType);
++        ffStrbufInitStatic(&gpu->platformApi, "hw.pci");
++        ffGPUFillVendorAndName(0, (uint16_t) vendor, (uint16_t) product, gpu);
++    }
++    return nullptr;
++}
++
++void ffConnectDisplayServerImpl(FFDisplayServerResult* ds) {
++    ffStrbufSetStatic(&ds->wmProtocolName, FF_WM_PROTOCOL_TTY);
++}
++
++const char* ffDetectUsers([[maybe_unused]] FFUsersOptions* options, FFlist* users) {
++    FFUserResult* user = FF_LIST_ADD(FFUserResult, *users);
++    *user = (FFUserResult) {};
++    ffStrbufInitCopy(&user->name, &instance.state.platform.userName);
++    ffStrbufInit(&user->hostName);
++    ffStrbufInitS(&user->sessionName, ttyname(STDIN_FILENO));
++    ffStrbufInit(&user->clientIp);
++    return nullptr;
++}
++
++// The interface that a packet to elsewhere would leave by; nothing is sent.
++static bool defaultRoute(int family, const struct sockaddr* to, socklen_t size, FFNetifDefaultRouteResult* result) {
++    FF_AUTO_CLOSE_FD int s = socket(family, SOCK_DGRAM, 0);
++    struct sockaddr_storage own = {};
++    socklen_t length = sizeof(own);
++    struct ifaddrs* all;
++    if (s < 0 || connect(s, to, size) != 0 || getsockname(s, (struct sockaddr*) &own, &length) != 0 || getifaddrs(&all) != 0) {
++        return false;
++    }
++    bool found = false;
++    for (struct ifaddrs* i = all; i && !found; i = i->ifa_next) {
++        if (!i->ifa_addr || i->ifa_addr->sa_family != family) {
++            continue;
++        }
++        if (family == AF_INET) {
++            struct in_addr mine = ((struct sockaddr_in*) &own)->sin_addr;
++            found = ((struct sockaddr_in*) i->ifa_addr)->sin_addr.s_addr == mine.s_addr;
++            result->preferredSourceAddrV4 = mine.s_addr;
++        } else {
++            found = memcmp(&((struct sockaddr_in6*) i->ifa_addr)->sin6_addr, &((struct sockaddr_in6*) &own)->sin6_addr, 16) == 0;
++        }
++        if (found) {
++            ffStrCopy(result->ifName, i->ifa_name, sizeof(result->ifName));
++            result->ifIndex = if_nametoindex(i->ifa_name);
++        }
++    }
++    freeifaddrs(all);
++    return found;
++}
++
++bool ffNetifGetDefaultRouteImplV4(FFNetifDefaultRouteResult* result) {
++    struct sockaddr_in to = { .sin_family = AF_INET, .sin_port = htons(53) };
++    inet_pton(AF_INET, "192.0.2.1", &to.sin_addr);
++    return defaultRoute(AF_INET, (struct sockaddr*) &to, sizeof(to), result);
++}
++
++bool ffNetifGetDefaultRouteImplV6(FFNetifDefaultRouteResult* result) {
++    struct sockaddr_in6 to = { .sin6_family = AF_INET6, .sin6_port = htons(53) };
++    inet_pton(AF_INET6, "2001:db8::1", &to.sin6_addr);
++    return defaultRoute(AF_INET6, (struct sockaddr*) &to, sizeof(to), result);
++}
+diff --git a/src/common/catikernel/kernel.h b/src/common/catikernel/kernel.h
+new file mode 100644
+index 0000000..742d4bf
+--- /dev/null
++++ b/src/common/catikernel/kernel.h
+@@ -0,0 +1,44 @@
++#pragma once
++
++// What the kernel says of itself has names, as for sysctl(8).
++
++#include "common/FFstrbuf.h"
++
++#include <stdint.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/sysctl.h>
++
++static inline uint64_t ffKernelNumber(const char* key) {
++    uint64_t value;
++    size_t size = sizeof(value);
++    return sysctlbyname(key, &value, &size, nullptr, 0) == 0 && size == sizeof(value) ? value : 0;
++}
++
++static inline bool ffKernelText(const char* key, FFstrbuf* to) {
++    ffStrbufClear(to);
++    for (uint32_t room = 1024;;) {
++        ffStrbufEnsureFree(to, room);
++        size_t size = room;
++        if (sysctlbyname(key, to->chars, &size, nullptr, 0) != 0) {
++            return false;
++        }
++        if (size <= room) {
++            to->chars[size] = '\0';
++            to->length = (uint32_t) size;
++            return true;
++        }
++        room = (uint32_t) size + 1024;
++    }
++}
++
++// The number behind a name in what kern.proc.N.status says.
++static inline uint64_t ffKernelField(const FFstrbuf* status, const char* name) {
++    const char* at = strstr(status->chars, name);
++    return at ? strtoull(at + strlen(name), nullptr, 10) : 0;
++}
++
++static inline void ffKernelName(const FFstrbuf* status, FFstrbuf* to) {
++    const char* from = status->chars + strlen("Name:\t");
++    ffStrbufSetNS(to, (uint32_t) strcspn(from, "\n"), from);
++}
+diff --git a/src/common/impl/FFPlatform_unix.c b/src/common/impl/FFPlatform_unix.c
+index a645739..8535ea3 100644
+--- a/src/common/impl/FFPlatform_unix.c
++++ b/src/common/impl/FFPlatform_unix.c
+@@ -177,6 +177,8 @@ static void getExePath(FFPlatform* platform) {
+     if (exePathLen > 0) {
+         exePath[exePathLen] = '\0';
+     }
++#elif defined(__catikernel__)
++    size_t exePathLen = 0; // nobody says it
+ #elif defined(__HAIKU__)
+     size_t exePathLen = 0;
+     image_info info;
+diff --git a/src/common/impl/processing_linux.c b/src/common/impl/processing_linux.c
+index b0f4c0f..6f42282 100644
+--- a/src/common/impl/processing_linux.c
++++ b/src/common/impl/processing_linux.c
+@@ -57,6 +57,8 @@ int proc_pidpath(int pid, void* buffer, uint32_t buffersize);
+ #elif defined(__NetBSD__)
+     #include <sys/types.h>
+     #include <sys/sysctl.h>
++#elif defined(__catikernel__)
++    #include "common/catikernel/kernel.h"
+ #elif defined(__HAIKU__)
+     #include <OS.h>
+     #include <image.h>
+@@ -492,6 +494,15 @@ void ffProcessGetInfoLinux(pid_t pid, FFstrbuf* processName, FFstrbuf* exe, cons
+         }
+     }
+ 
++#elif defined(__catikernel__)
++
++    char key[64];
++    snprintf(key, sizeof(key), "kern.proc.%d.args", (int) pid);
++    if (ffKernelText(key, exe)) {
++        ffStrbufRecalculateLength(exe); // the first one
++        ffStrbufTrimLeft(exe, '-');     // Login shells start with a dash
++    }
++
+ #elif defined(__HAIKU__)
+ 
+     image_info info;
+@@ -714,6 +725,23 @@ const char* ffProcessGetBasicInfoLinux(pid_t pid, FFstrbuf* name, pid_t* ppid, i
+         return "sysctl(KERN_PROC_PID) failed";
+     }
+ 
++#elif defined(__catikernel__)
++
++    char key[64];
++    snprintf(key, sizeof(key), "kern.proc.%d.status", (int) pid);
++    FF_STRBUF_AUTO_DESTROY status = ffStrbufCreate();
++    if (!ffKernelText(key, &status)) {
++        return "no such process";
++    }
++    ffKernelName(&status, name);
++    if (ppid) {
++        *ppid = (pid_t) ffKernelField(&status, "\nPPid:\t");
++    }
++    if (tty) {
++        // 0: none, then the serial port and the screens, and those of programs
++        *tty = (int32_t) ffKernelField(&status, "\nTerminal:\t") - 1;
++    }
++
+ #elif defined(__HAIKU__)
+ 
+     team_info info;
+diff --git a/src/detection/gpu/gpu.h b/src/detection/gpu/gpu.h
+index 2729533..e3a95e0 100644
+--- a/src/detection/gpu/gpu.h
++++ b/src/detection/gpu/gpu.h
+@@ -79,7 +79,7 @@ typedef struct FFGpuDriverPciBusId {
+     uint32_t func;
+ } FFGpuDriverPciBusId;
+ 
+-#if defined(__linux__) || defined(__FreeBSD__) || defined(__sun) || defined(__NetBSD__) || defined(__OpenBSD__) || defined(__HAIKU__) || defined(__GNU__)
++#if defined(__linux__) || defined(__FreeBSD__) || defined(__sun) || defined(__NetBSD__) || defined(__OpenBSD__) || defined(__HAIKU__) || defined(__GNU__) || defined(__catikernel__)
+ #define FF_GPU_HAS_PCI_IDS 1
+ void ffGPUParsePciIdsFile(const FFstrbuf* content, uint8_t subclass, uint16_t vendor, uint16_t device, FFGPUResult* gpu);
+ void ffGPUFillVendorAndName(uint8_t subclass, uint16_t vendor, uint16_t device, FFGPUResult* gpu);
+diff --git a/src/detection/localip/localip_linux.c b/src/detection/localip/localip_linux.c
+index d47f82e..2b94762 100644
+--- a/src/detection/localip/localip_linux.c
++++ b/src/detection/localip/localip_linux.c
+@@ -55,13 +55,21 @@ static const FFLocalIpNIFlag niFlagOptions[] = {
+     FF_LOCALIP_NIFLAG(DEBUG),
+ #endif
+     FF_LOCALIP_NIFLAG(LOOPBACK),
++#ifdef IFF_POINTOPOINT
+     FF_LOCALIP_NIFLAG(POINTOPOINT),
++#endif
+ #ifdef IFF_RUNNING
+     FF_LOCALIP_NIFLAG(RUNNING),
+ #endif
++#ifdef IFF_NOARP
+     FF_LOCALIP_NIFLAG(NOARP),
++#endif
++#ifdef IFF_PROMISC
+     FF_LOCALIP_NIFLAG(PROMISC),
++#endif
++#ifdef IFF_ALLMULTI
+     FF_LOCALIP_NIFLAG(ALLMULTI),
++#endif
+ #ifdef IFF_INTELLIGENT
+     FF_LOCALIP_NIFLAG(INTELLIGENT),
+ #endif
+@@ -620,6 +628,7 @@ const char* ffDetectLocalIps(const FFLocalIpOptions* options, FFlist* results) {
+         FF_DEBUG("Cleaned up interface address structures");
+     }
+ 
++#ifndef __catikernel__
+     if ((options->showType & FF_LOCALIP_TYPE_MTU_BIT) || (options->showType & FF_LOCALIP_TYPE_SPEED_BIT)
+ #ifdef __sun
+         || (options->showType & FF_LOCALIP_TYPE_MAC_BIT)
+@@ -1091,5 +1100,7 @@ const char* ffDetectLocalIps(const FFLocalIpOptions* options, FFlist* results) {
+     }
+ 
+     FF_DEBUG("Local IP detection completed, found %u interfaces", results->length);
++#endif
++
+     return nullptr;
+ }
+diff --git a/src/detection/version/version.c b/src/detection/version/version.c
+index b3c3514..f8b8490 100644
+--- a/src/detection/version/version.c
++++ b/src/detection/version/version.c
+@@ -55,6 +55,8 @@
+     #define FF_SYSNAME "OpenBSD"
+ #elif defined(__NetBSD__)
+     #define FF_SYSNAME "NetBSD"
++#elif defined(__catikernel__)
++    #define FF_SYSNAME "catikernel"
+ #elif defined(__HAIKU__)
+     #define FF_SYSNAME "Haiku"
+ #elif defined(__GNU__)
+diff --git a/src/logo/ascii/c.inc b/src/logo/ascii/c.inc
+index 3705318..ba3445a 100644
+--- a/src/logo/ascii/c.inc
++++ b/src/logo/ascii/c.inc
+@@ -94,6 +94,20 @@ static const FFlogo C[] = {
+         .colorTitle = FF_COLOR_FG_BLUE,
+     },
+     #endif
++    #ifdef FASTFETCH_DATATEXT_LOGO_CATIKERNEL
++    // catikernel
++    {
++        .names = { "catikernel" },
++        .lines = FASTFETCH_DATATEXT_LOGO_CATIKERNEL,
++        .colors = {
++            FF_COLOR_FG_YELLOW,
++            FF_COLOR_FG_GREEN,
++            FF_COLOR_FG_RED,
++        },
++        .colorKeys = FF_COLOR_FG_YELLOW,
++        .colorTitle = FF_COLOR_FG_GREEN,
++    },
++    #endif
+     #ifdef FASTFETCH_DATATEXT_LOGO_CBL_MARINER
+     // CBL-Mariner
+     {
+diff --git a/src/logo/ascii/c/catikernel.txt b/src/logo/ascii/c/catikernel.txt
+new file mode 100644
+index 0000000..401fd0b
+--- /dev/null
++++ b/src/logo/ascii/c/catikernel.txt
+@@ -0,0 +1,15 @@
++$1       _                 _
++$1      / \_____________/ \
++$1     /                   \
++$1    |    $2.-.$1       $2.-.$1    |
++$1    |   $2( O )$1     $2( O )$1   |
++$1    |    $2'-'$1  $3\_/$1  $2'-'$1    |
++$1  --|--      $3\_|_/$1      --|--
++$1  --|--                 --|--
++$1     \                 /
++$1      `-.___________.-'
++$1       /             \    _
++$1      |               |  / )
++$1      |   |       |   | / /
++$1      |   |       |   |/ /
++$1      (___|_______|___)_/
