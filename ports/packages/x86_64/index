@@ -1,6 +1,6 @@
 catikernel packages 1
 arch x86_64
-serial 1798687029
+serial 1798693012
 
 package bash
 version 5.3.20
@@ -39,13 +39,13 @@ size 273842
 sha256 c1a81438f1d84217d053cfce0949288501336a370d4c3e1b2781b7872195aebe
 
 package libc
-version 0.2
-build d33013c8248189c4
+version 0.3
+build 1e23198d8d879676
 license MIT
 about the C library and its headers, for a compiler
-file libc-0.2.tgz
-size 559688
-sha256 5d66b58d564937988546a6ad35d8c7dcfc69021a30006efcee6c662b14e0955e
+file libc-0.3.tgz
+size 564059
+sha256 c28d80b2e7ce113ddd48255b6ffd4f423945a131eca0d39ef12290816f212afd
 
 package lua
 version 5.5.1

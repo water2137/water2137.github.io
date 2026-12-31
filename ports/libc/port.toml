@@ -1,4 +1,4 @@
-version = "0.2"
+version = "0.3"
 about = "the C library and its headers, for a compiler"
 license = "MIT"
 build = '''
