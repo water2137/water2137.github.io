@@ -91,7 +91,7 @@ new file mode 100644
 index 0000000..580ad8e
 --- /dev/null
 +++ b/src/common/catikernel/detect.c
-@@ -0,0 +1,369 @@
+@@ -0,0 +1,370 @@
 +// All that is looked for in another way on catikernel.
 +
 +#include "kernel.h"

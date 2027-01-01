@@ -1,6 +1,6 @@
 catikernel packages 1
 arch riscv64
-serial 1798697557
+serial 1798819792
 
 package bash
 version 5.3.20
@@ -22,12 +22,12 @@ sha256 338dd8040cafd27dedc21d5581fa1c3ca13871f888d4afed151155469d66f676
 
 package fastfetch
 version 2.74.0
-build 5e9b7e23ef277f83
+build 1dcb483fa137ef58
 license MIT
 about shows the system, beside a cat
 file fastfetch-2.74.0.tgz
-size 852391
-sha256 66894ec01913dfbcf3fb26d32a2ebf45b3038b719545a61fcf6c124693b6dfac
+size 853383
+sha256 23318716855dec647a7e3e6b3471ca9863a76f71400a3309c4f61b350ffa9bb9
 
 package git
 version 2.98.0
@@ -40,12 +40,12 @@ sha256 6ba27235782ebc0c5c202d5313553939e34a5652d319c95e49da1896d39d6c04
 
 package htop
 version 3.5.3
-build a3a6e42d777f11d4
+build 6f5ad12f59424ad6
 license GPL-2.0-or-later
 about shows what runs, and what it uses
 file htop-3.5.3.tgz
-size 272018
-sha256 1ed79f73ea95515051fc9c431b4ca81633c529c015527f0528158af432d57bf4
+size 272407
+sha256 4485eb353b8c859495b89e2da40688a0b61b3e50c3043527b73d56c6558e44f3
 
 package libc
 version 0.3
@@ -94,12 +94,12 @@ sha256 d18ba616cd5719ebbdb4d0318034e7e31a0e2111a04753c3676ac191ef09c5dc
 
 package ncurses
 version 6.6
-build e11a5840b93b4122
+build d521f5696f62082f
 license MIT
 about programs with the whole screen, a library
 file ncurses-6.6.tgz
-size 414470
-sha256 f5ae93fc49ebcaff20aedd0282a7daa0a10342d5c0ce6764581499e37726793a
+size 414464
+sha256 b97e96e210d2860eeda5255428c6afdccbbf986044ed81c2fcb445d7e01476c9
 
 package sqlite
 version 3.55.0

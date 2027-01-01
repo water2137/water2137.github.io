@@ -140,8 +140,8 @@ index 0000000..1c51c55
 +   super->totalMem = Catikernel_number("hw.physmem", 0) / 1024;
 +   this->cachedMem = Catikernel_number("vm.cachebytes", 0) / 1024;
 +   this->usedMem = super->totalMem - free_ - this->cachedMem;
-+   super->totalSwap = 0;
-+   super->usedSwap = 0;
++   super->totalSwap = Catikernel_number("vm.swap.total", 0) / 1024;
++   super->usedSwap = Catikernel_number("vm.swap.used", 0) / 1024;
 +   super->cachedSwap = 0;
 +}
 +
@@ -547,7 +547,7 @@ new file mode 100644
 index 0000000..f8785f4
 --- /dev/null
 +++ b/catikernel/Platform.c
-@@ -0,0 +1,234 @@
+@@ -0,0 +1,239 @@
 +/*
 +htop - catikernel/Platform.c
 +(C) 2026 water2137
@@ -726,7 +726,12 @@ index 0000000..f8785f4
 +}
 +
 +void Platform_setSwapValues(Meter* this) {
-+   (void) this;
++   const Machine* host = this->host;
++   this->total = host->totalSwap;
++   this->values[SWAP_METER_USED] = host->usedSwap;
++   this->values[SWAP_METER_CACHE] = host->cachedSwap;
++   this->values[SWAP_METER_FRONTSWAP] = 0;
++   this->curItems = 2;
 +}
 +
 +char* Platform_getProcessEnv(pid_t pid) {
