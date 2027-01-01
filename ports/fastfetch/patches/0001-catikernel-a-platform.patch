@@ -91,7 +91,7 @@ new file mode 100644
 index 0000000..580ad8e
 --- /dev/null
 +++ b/src/common/catikernel/detect.c
-@@ -0,0 +1,359 @@
+@@ -0,0 +1,369 @@
 +// All that is looked for in another way on catikernel.
 +
 +#include "kernel.h"
@@ -201,8 +201,19 @@ index 0000000..580ad8e
 +    return nullptr;
 +}
 +
-+const char* ffDetectSwap([[maybe_unused]] FFlist* result) {
-+    return nullptr; // there is none
++const char* ffDetectSwap(FFlist* result) {
++    uint64_t total = ffKernelNumber("vm.swap.total");
++    if (total == 0) {
++        return nullptr;
++    }
++    FFSwapResult* swap = FF_LIST_ADD(FFSwapResult, *result);
++    ffStrbufInit(&swap->name);
++    if (!ffKernelText("vm.swap.target", &swap->name) || swap->name.length == 0) {
++        ffStrbufSetStatic(&swap->name, "swap0");
++    }
++    swap->bytesTotal = total;
++    swap->bytesUsed = ffKernelNumber("vm.swap.used");
++    return nullptr;
 +}
 +
 +const char* ffDetectUptime(FFUptimeResult* result) {
