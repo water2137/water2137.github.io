@@ -1,0 +1,46 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ports <ports@catikernel>
+Date: Sat, 2 Jan 2027 00:00:00 +0000
+Subject: [PATCH] catikernel platform support in configure
+
+---
+ configure | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/configure b/configure
+index 0000000..1111111 100755
+--- a/configure
++++ b/configure
+@@ -4130,6 +4130,9 @@
+ 	*-*-wasi*)
+ 	    ac_sys_system=WASI
+ 	    ;;
++	*-none-elf*)
++	    ac_sys_system=catikernel
++	    ;;
+ 	*)
+ 		# for now, limit cross builds to known configurations
+ 		MACHDEP="unknown"
+@@ -4634,6 +4637,9 @@
+ 	wasm32-*-* | wasm64-*-*)
+ 		_host_ident=$host_cpu
+ 		;;
++	*-none-elf*)
++		_host_ident=$host_cpu
++		;;
+ 	*)
+ 		# for now, limit cross builds to known configurations
+ 		MACHDEP="unknown"
+diff --git a/Modules/selectmodule.c b/Modules/selectmodule.c
+index 0000000..1111111 100644
+--- a/Modules/selectmodule.c
++++ b/Modules/selectmodule.c
+@@ -21,5 +21,8 @@
+ #ifndef MS_WINDOWS
+ #  include <unistd.h>             // close()
+ #endif
++#ifdef HAVE_SYS_SELECT_H
++#  include <sys/select.h>
++#endif
+ 
+ #ifdef HAVE_SYS_DEVPOLL_H

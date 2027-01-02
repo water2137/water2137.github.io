@@ -1,6 +1,6 @@
 catikernel packages 1
 arch riscv64
-serial 1798819792
+serial 1798866267
 
 package bash
 version 5.3.20
@@ -101,14 +101,23 @@ file ncurses-6.6.tgz
 size 414464
 sha256 b97e96e210d2860eeda5255428c6afdccbbf986044ed81c2fcb445d7e01476c9
 
+package python3
+version 3.14.8
+build ad1b7b79773bc538
+license PSF-2.0
+about the Python programming language
+file python3-3.14.8.tgz
+size 5852200
+sha256 4c37276e4f8f6d119ffb14aa9c084f6ad96bfc0e63ccc977d237fa96b044391e
+
 package sqlite
 version 3.55.0
-build cf2962da46b7b558
+build cdf369c64658bdd1
 license blessing
 about a data base in a file, a program and a library
 file sqlite-3.55.0.tgz
-size 2309242
-sha256 027cf648212fa228e0e2e1ab363d37a682ab7470e54e66878367774540bbb724
+size 2309652
+sha256 06af4daa00fed3d95623da64c145dfc43f53f83d468cd8d3887a5b95a7711e0e
 
 package tcc
 version 0.9.28rc.20261227
@@ -122,9 +131,9 @@ sha256 427e5aa70dbaee9f83e0af54a5bb93a720fab7aac85d276d0ca85456dcf703be
 
 package zlib
 version 1.3.2
-build 27d9b75eda7099c5
+build 0ca6fd623371e112
 license Zlib
 about compression, a library
 file zlib-1.3.2.tgz
 size 104729
-sha256 c07081f7796dd361fc03eb664b62a8ad24510c0bc4a5aa8c0be257f4a771533e
+sha256 84472f81da440cb4063bf04cd75e47d78350359a7dd4bd88882c0584909dd612

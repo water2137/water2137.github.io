@@ -1,0 +1,66 @@
+version = "3.14.8"
+about = "the Python programming language"
+license = "PSF-2.0"
+needs = ["zlib", "sqlite"]
+build = '''
+export ac_cv_file__dev_ptmx=yes
+export ac_cv_file__dev_ptc=no
+export ac_cv_buggy_getaddrinfo=no
+export ac_cv_func_working_mktime=yes
+export ac_cv_func_lchmod=no
+export ac_cv_func_getgrgid_r=yes
+export ac_cv_func_getpwuid_r=yes
+export ac_cv_func_posix_spawn=no
+export ac_cv_func_posix_spawnp=no
+export ac_cv_func_timerfd_create=no
+export ac_cv_func_eventfd=no
+export ac_cv_func_memfd_create=no
+export ac_cv_func_ttyname_r=no
+export ac_cv_header_sys_timerfd_h=no
+export ac_cv_header_sys_eventfd_h=no
+export ac_cv_func_pthread_init=no
+export ac_cv_working_tzset=yes
+export ac_cv_have_long_long_format=yes
+export ac_cv_have_size_t_format=yes
+export MODULE_BUILDTYPE=static
+unset LIBC
+export ZLIB_CFLAGS="-I$DEST/../zlib/usr/include"
+export ZLIB_LIBS="-L$DEST/../zlib/usr/lib -lz"
+export LIBSQLITE3_CFLAGS="-I$DEST/../sqlite/usr/include"
+export LIBSQLITE3_LIBS="-L$DEST/../sqlite/usr/lib -lsqlite3"
+BUILD_TRIPLE="$(cc -dumpmachine)"
+mkdir -p build-target
+cd build-target
+../configure \
+    --build="$BUILD_TRIPLE" \
+    --host="$HOST" \
+    --prefix=/usr \
+    --with-build-python=python3 \
+    --disable-shared \
+    --disable-test-modules \
+    --without-ensurepip \
+    --without-mimalloc \
+    --without-dtrace \
+    --without-lto \
+    CFLAGS="$CFLAGS" \
+    CPPFLAGS="$CPPFLAGS" \
+    LDFLAGS="$LDFLAGS"
+make -j"$JOBS"
+make install DESTDIR="$DEST"
+ln -sf python3 "$DEST/usr/bin/python"
+rm -f "$DEST/usr/lib/libpython3.14.a" "$DEST/usr/lib/python3.14/config-3.14/libpython3.14.a"
+rm -rf "$DEST/usr/lib/python3.14/config-3.14" \
+       "$DEST/usr/lib/python3.14/idlelib" \
+       "$DEST/usr/lib/python3.14/tkinter" \
+       "$DEST/usr/lib/python3.14/turtledemo" \
+       "$DEST/usr/lib/python3.14/ensurepip" \
+       "$DEST/usr/lib/python3.14/pydoc_data" \
+       "$DEST/usr/include" \
+       "$DEST/usr/lib/pkgconfig" \
+       "$DEST/usr/share"
+find "$DEST/usr/lib/python3.14" -type d -name __pycache__ -exec rm -rf {} +
+'''
+
+[source]
+url = "https://www.python.org/ftp/python/3.14.8/Python-3.14.8.tar.xz"
+sha256 = "c2215904f02b175596dc49351585104f4bc20341e1c47378b26a2c274360ce73"
