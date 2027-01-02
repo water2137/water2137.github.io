@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ports <ports@catikernel>
+Date: Sat, 2 Jan 2027 00:00:00 +0000
+Subject: [PATCH] chunk closeallfiles poll() by 256
+
+---
+ misc.c | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/misc.c b/misc.c
+index 0000000..1111111 100644
+--- a/misc.c
++++ b/misc.c
+@@ -156,7 +156,7 @@ void Kill(pid_t pid, int sig)
+ 
+ void closeallfiles(int except)
+ {
+-	struct pollfd pfd[1024];
++	struct pollfd pfd[256];
+ 	int maxfd, i, fd, ret, z;
+ 
+ 	i = 3; /* skip stdin, stdout and stderr */
+@@ -166,14 +166,14 @@ void closeallfiles(int except)
+ 		memset(pfd, 0, sizeof(pfd));
+ 
+ 		z = 0;
+-		for (fd = i; fd < maxfd && fd < i + 1024; fd++)
++		for (fd = i; fd < maxfd && fd < i + 256; fd++)
+ 			pfd[z++].fd = fd;
+ 
+ 		ret = poll(pfd, fd - i, 0);
+ 		if (ret < 0)
+ 			Panic(errno, "poll");
+ 
+ 		z = 0;
+-		for (fd = i; fd < maxfd && fd < i + 1024; fd++)
++		for (fd = i; fd < maxfd && fd < i + 256; fd++)
+ 			if (!(pfd[z++].revents & POLLNVAL) && fd != except)
+ 				close(fd);
+ 

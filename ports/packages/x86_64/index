@@ -1,6 +1,6 @@
 catikernel packages 1
 arch x86_64
-serial 1798866264
+serial 1798883606
 
 package bash
 version 5.3.20
@@ -109,6 +109,15 @@ about the Python programming language
 file python3-3.14.8.tgz
 size 5984220
 sha256 f6ae02fbd1628e1240e405de022878f13b8d53b181941d1757bbdd3eefd8bb45
+
+package screen
+version 5.0.4
+build d1ccc7bee6e7152f
+license GPL-3.0-or-later
+about terminal multiplexer
+file screen-5.0.4.tgz
+size 595558
+sha256 ded116e19356a3c2fc9d78f5c7320e79fa8d7b4775f9d12f909e1e91e93c2a8d
 
 package sqlite
 version 3.55.0

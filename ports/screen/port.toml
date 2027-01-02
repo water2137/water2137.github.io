@@ -1,0 +1,26 @@
+version = "5.0.4"
+about = "terminal multiplexer"
+license = "GPL-3.0-or-later"
+needs = ["ncurses"]
+build = '''
+export CPPFLAGS="$CPPFLAGS -I$DEST_ncurses/usr/include -I$DEST_ncurses/usr/include/ncursesw"
+export LDFLAGS="$LDFLAGS -L$DEST_ncurses/usr/lib"
+export LIBS="-lncursesw"
+./configure \
+	--host="$HOST" \
+	--prefix=/usr \
+	--sysconfdir=/etc \
+	--disable-pam \
+	--enable-telnet \
+	--with-pty-mode=0620 \
+	--with-pty-group=5 \
+	--with-sys-screenrc=/etc/screenrc
+make -j"$JOBS"
+mkdir -p "$DEST/usr/bin" "$DEST/usr/share/screen/utf8encodings"
+cp screen "$DEST/usr/bin/"
+cp utf8encodings/?? "$DEST/usr/share/screen/utf8encodings/" 2>/dev/null || true
+'''
+
+[source]
+url = "https://ftp.gnu.org/gnu/screen/screen-5.0.4.tar.gz"
+sha256 = "8abd465f20e7f5e0eb506557bfdb8f9dea411667a34403aad20b6391c718aa21"

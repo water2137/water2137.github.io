@@ -1,0 +1,195 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: catikernel <dev@catikernel>
+Date: Sat, 2 Jan 2027 00:00:00 +0000
+Subject: [PATCH] Keep openpty slave fd on catikernel
+
+catikernel PTYs are anonymous handle pairs with no /dev/pts path.
+Closing the slave in OpenPTY makes it unrecoverable and leaves TtyName
+empty, causing chown/chmod/open to fail and screen to exit immediately.
+Keep the slave fd paired with its master until ForkWindow/display takes
+ownership of it, and dup it instead of reopening by path.
+
+diff --git a/display.c b/display.c
+index 0000000..0000000 100644
+--- a/display.c
++++ b/display.c
+@@ -3000,7 +3000,15 @@
+ 		Msg(0, "OpenDevice failed");
+ 		return;
+ 	}
+-#ifdef O_NOCTTY
++#ifdef __catikernel__
++	slave = TakePTYSlave(D_blankerev.fd);
++	if (slave == -1) {
++		Msg(0, "Cannot get PTY slave");
++		ClosePTY(D_blankerev.fd);
++		D_blankerev.fd = -1;
++		return;
++	}
++#elif defined(O_NOCTTY)
+ 	if (pty_preopen) {
+ 		if ((slave = open(m, O_RDWR | O_NOCTTY)) == -1) {
+ 			Msg(errno, "%s", m);
+@@ -3038,8 +3046,13 @@
+ 		close(0);
+ 		close(1);
+ 		close(2);
++#ifdef __catikernel__
++		if (slave == -1 || dup(slave) != 0)
++			Panic(errno, "Cannot dup() %s", m);
++#else
+ 		if (open(m, O_RDWR))
+ 			Panic(errno, "Cannot open %s", m);
++#endif
+ 		if (dup(0) < 0)
+ 			Panic(errno, "Cannot dup() %s", m);
+ 		if (dup(0) < 0)
+diff --git a/pty.c b/pty.c
+index 0000000..0000000 100644
+--- a/pty.c
++++ b/pty.c
+@@ -33,6 +33,9 @@
+ #include <sys/ioctl.h>
+ 
+ #include "screen.h"
++#ifdef __catikernel__
++# include <stdio.h>
++#endif
+ 
+ #if defined(HAVE_PTY_H)
+ # include <pty.h>
+@@ -46,6 +49,25 @@
+ 
+ int pty_preopen = 0;
+ 
++#ifdef __catikernel__
++static struct {
++	int used;
++	int master;
++	int slave;
++} pty_slaves[64];
++
++int TakePTYSlave(int fd)
++{
++	for (int i = 0; i < 64; i++) {
++		if (pty_slaves[i].used && pty_slaves[i].master == fd) {
++			pty_slaves[i].used = 0;
++			return pty_slaves[i].slave;
++		}
++	}
++	return -1;
++}
++#endif
++
+ /***************************************************************/
+ 
+ int OpenPTY(char **ttyn)
+@@ -53,25 +75,55 @@
+ 	static char TtyName[32];
+ 	int f, s;
+ 
++#ifdef __catikernel__
++	int slot = -1;
++	if (openpty(&f, &s, NULL, NULL, NULL) != 0)
++		return -1;
++	for (int i = 0; i < 64; i++) {
++		if (!pty_slaves[i].used) {
++			slot = i;
++			break;
++		}
++	}
++	if (slot < 0) {
++		close(s);
++		close(f);
++		return -1;
++	}
++	pty_slaves[slot].used = 1;
++	pty_slaves[slot].master = f;
++	pty_slaves[slot].slave = s;
++#else
+ 	if (openpty(&f, &s, TtyName, NULL, NULL) != 0)
+ 		return -1;
+ 	close(s);
++#endif
+ 
+ 	tcflush(f, TCIOFLUSH);
+ #if defined(LOCKPTY) && defined(TIOCEXCL) && defined(TIOCNXCL)
+ 	(void)ioctl(f, TIOCEXCL, NULL);
+ #endif
+ 
++#ifdef __catikernel__
++	pty_preopen = 0;
++	snprintf(TtyName, sizeof(TtyName), "pty%d", f);
++#else
+ 	pty_preopen = 1;
++#endif
+ 	*ttyn = TtyName;
+ 	return f;
+ }
+ 
+ int ClosePTY(int fd)
+ {
+ #if defined(LOCKPTY) && defined(TIOCEXCL) && defined(TIOCNXCL)
+ 	(void)ioctl(fd, TIOCNXCL, NULL);
+ #endif
++#ifdef __catikernel__
++	int s = TakePTYSlave(fd);
++	if (s >= 0)
++		close(s);
++#endif
+ 
+ 	return close(fd);
+ }
+diff --git a/pty.h b/pty.h
+index 0000000..0000000 100644
+--- a/pty.h
++++ b/pty.h
+@@ -3,6 +3,9 @@
+ 
+ int   OpenPTY (char **);
+ int  ClosePTY (int);
++#ifdef __catikernel__
++int  TakePTYSlave (int);
++#endif
+ 
+ /* global variables */
+ 
+diff --git a/window.c b/window.c
+index 0000000..0000000 100644
+--- a/window.c
++++ b/window.c
+@@ -976,7 +976,7 @@
+ 	if (*typep != W_TYPE_PTY)
+ 		return fd;
+ 
+-#ifndef PTY_ROFS
++#if !defined(PTY_ROFS) && !defined(__catikernel__)
+ #ifdef PTY_GROUP
+ 	if (chown(*namep, real_uid, PTY_GROUP) && !eff_uid)
+ #else
+@@ -1030,7 +1030,13 @@
+ 	struct pseudowin *pwin = win->w_pwin;
+ 	int slave = -1;
+ 
+-#ifdef O_NOCTTY
++#ifdef __catikernel__
++	slave = TakePTYSlave(pwin ? pwin->p_ptyfd : win->w_ptyfd);
++	if (slave == -1) {
++		Msg(0, "Cannot get PTY slave");
++		return -1;
++	}
++#elif defined(O_NOCTTY)
+ 	if (pty_preopen) {
+ 		if ((slave = open(ttyn, O_RDWR | O_NOCTTY)) == -1) {
+ 			Msg(errno, "ttyn");
+@@ -1097,7 +1103,9 @@
+ 		for (int i = 0; i < 3; i++) {
+ 			if (pat & F_PFRONT << F_PSHIFT * i) {
+ 				if (newfd < 0) {
+-#ifdef O_NOCTTY
++#ifdef __catikernel__
++					newfd = slave != -1 ? dup(slave) : -1;
++#elif defined(O_NOCTTY)
+ 					if (separate_sids)
+ 						newfd = open(ttyn, O_RDWR);
+ 					else

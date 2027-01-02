@@ -1,0 +1,27 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ports <ports@catikernel>
+Date: Sat, 2 Jan 2027 00:00:00 +0000
+Subject: [PATCH] guard TIOCCONS when not defined
+
+---
+ tty.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/tty.c b/tty.c
+index 0000000..1111111 100644
+--- a/tty.c
++++ b/tty.c
+@@ -873,8 +873,13 @@
+ 	InitTTY(&new1, 0);
+ 	SetMode(&new1, &new2, 0, 0);
+ 	SetTTY(consredirfd[1], &new2);
++#ifdef TIOCCONS
+ 	if (UserContext() == 1)
+ 		UserReturn(ioctl(consredirfd[1], TIOCCONS, (char *)&on));
+ 	if (UserStatus()) {
++#else
++	errno = ENOSYS;
++	if (1) {
++#endif
+ 		Msg(errno, "%s: ioctl TIOCCONS failed", rc_name);
+ 		close(consredirfd[0]);
